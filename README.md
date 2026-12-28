@@ -1,6 +1,8 @@
 # A Gabor Transform Implementation
 
-This simple implementation of the Gabor transform (or short time Fourier transform, STFT) allows a musical signal to be analyzed via its spectrogram. Moreover, it is possibile to use two windows to analyze the signal.
+This simple implementation of the Gabor transform (or short time Fourier transform, STFT) allows a musical signal to be analyzed via its spectrogram. Moreover, it is possible to use two windows to analyze the signal.
+
+Live app: [bradwave.github.io/gabor](https://bradwave.github.io/gabor/) · Companion to my [master's thesis presentation](https://github.com/Bradwave/masterthesis).
 
 The following parameters can be modified.
 
