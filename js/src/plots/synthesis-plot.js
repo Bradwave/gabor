@@ -105,7 +105,7 @@ let synthesisPlot = function (id) {
 
         publicAPIs.clearPlot();
 
-        ctx.strokeStyle = "rbg(0, 0, 0, .75)";
+        ctx.strokeStyle = themeColor("primary");
         ctx.lineWidth = .75;
 
         if (showAmplitudes) {
@@ -133,7 +133,7 @@ let synthesisPlot = function (id) {
      * Clears the plot.
      */
     publicAPIs.clearPlot = () => {
-        ctx.fillStyle = "#ffffff";
+        ctx.fillStyle = themeColor("background");
 
         ctx.beginPath();
         ctx.rect(0, 0, width, height);

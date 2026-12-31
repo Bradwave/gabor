@@ -161,7 +161,7 @@ let fourierPlot = function (idNumber, inputFourierTransform, options = []) {
     /**
      * Moves the position of the Fourier plot.
      */
-    plot.getCanvas().onmouseup = (e) => {
+    plot.getCanvas().onpointerup = (e) => {
         if (visible && movable) {
             const rect = e.target.getBoundingClientRect();
             // x position within the element
@@ -183,6 +183,8 @@ let fourierPlot = function (idNumber, inputFourierTransform, options = []) {
         // Clears the canvas
         ctx.clearRect(0, 0, width, height);
 
+        ctx.fillStyle = themeColor("accent");
+
         for (let j = 0; j < numPoints; j += freqRate) {
             // Gabor transform
             const ft = fourierTransform.fourierAt(j / freqRate);
@@ -197,7 +199,7 @@ let fourierPlot = function (idNumber, inputFourierTransform, options = []) {
 
             // Draws the cell
             ctx.beginPath();
-            ctx.fillStyle = "rgba(176, 26, 0, " + alpha + ")";
+            ctx.globalAlpha = constrain(alpha, 0, 1);
             ctx.rect(
                 xPos, yPos,
                 Math.round(alpha * width * widthScale),
@@ -211,12 +213,7 @@ let fourierPlot = function (idNumber, inputFourierTransform, options = []) {
      * Clears the plot.
      */
     publicAPIs.clearPlot = () => {
-        ctx.fillStyle = "#ffffff";
-
-        ctx.beginPath();
-        ctx.rect(0, 0, width, height);
-        ctx.fill();
-        ctx.closePath();
+        ctx.clearRect(0, 0, width, height);
     }
 
     publicAPIs.resizeCanvas();

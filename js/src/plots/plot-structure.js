@@ -1,3 +1,10 @@
+/**
+ * Color of the present theme, from the CSS.
+ * @param {String} name Name of the CSS variable, without "--".
+ * @returns The color.
+ */
+const themeColor = (name) => getComputedStyle(document.documentElement).getPropertyValue("--" + name).trim();
+
  /**
   * General plot structure.
   * @param {Number} id 

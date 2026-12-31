@@ -23,9 +23,10 @@ const plotsManager = new function () {
     const refreshButton = document.getElementById("refresh-all");
 
     /**
-     * Auto-refresh button.
+     * Button for the second window, and its controls.
      */
-    const autoRefreshButton = document.getElementById("auto-refresh");
+    const secondWindowButton = document.getElementById("second-window");
+    const secondWindowControls = document.getElementById("second-window-controls");
 
     /**
      * Spinning loaders.
@@ -40,7 +41,7 @@ const plotsManager = new function () {
     /**
      * Window buttons.
      */
-    const windowMoveButtons = [...document.getElementsByName("window-button")];
+    const windowMoveButtons = [document.getElementById("window-1"), document.getElementById("window-2")];
 
     /**
      * Reset windows positions button.
@@ -110,7 +111,7 @@ const plotsManager = new function () {
     /**
      * True if the window is movable, false otherwise.
      */
-    let movableWindows = [true, false];
+    let movableWindows = [true, true];
 
     /**
      * Sigma of the first window.
@@ -232,12 +233,7 @@ const plotsManager = new function () {
     /**
      * Ture if the second window is shown, false otherwise.
      */
-    let showWindow2 = false;
-
-    /**
-     * Ture if auto-refresh is active, false otherwise.
-     */
-    let autoRefresh = false;
+    let showWindow2 = true;
 
     /**
      * Music sheet for the signal.
@@ -391,6 +387,11 @@ const plotsManager = new function () {
         }, waitTime);
     }
 
+    // On theme change
+    window.addEventListener("themechange", () => {
+        plots.forEach(plot => plot.drawPlot());
+    });
+
     // On window click (get focus)
     window.onclick = (e) => {
         e.target.focus();
@@ -446,12 +447,33 @@ const plotsManager = new function () {
 
     // Textarea height auto-adjust
     textarea.setAttribute("style",
-        "height:" + (textarea.scrollHeight - 20) + "px; overflow-y:hidden;");
+        "height:" + textarea.scrollHeight + "px; overflow-y:hidden;");
     textarea.addEventListener("input", OnInput, false);
 
     function OnInput() {
         this.style.height = "auto";
-        this.style.height = (this.scrollHeight - 20) + "px";
+        this.style.height = this.scrollHeight + "px";
+    }
+
+    // The font can come later, and the width can change
+    const fitTextarea = () => OnInput.call(textarea);
+    document.fonts.ready.then(fitTextarea);
+    window.addEventListener("resize", fitTextarea);
+
+    // Examples: what was typed to have them still works
+    const firstSheet = textarea.value;
+    const firstValues = {};
+    document.getElementById("examples").onclick = (e) => {
+        const sheet = e.target.dataset.sheet;
+        if (!sheet) return;
+        if (sheet == "chord") {
+            // Everything as it was at the start
+            plotInputs.forEach((input, id) => input.value = firstValues[id]);
+            useTwoWindows = false;
+        }
+        textarea.value = sheet == "chord" ? firstSheet : sheet;
+        textarea.onchange();
+        fitTextarea();
     }
 
     // Sets listeners for textarea
@@ -469,6 +491,7 @@ const plotsManager = new function () {
                 plotInputs.get('noise').value = 0;
                 plotInputs.get('sigma-1').value = 2;
                 plotInputs.get('sigma-2').value = 0.5;
+                useTwoWindows = true;
                 plotInputs.get('zoom').value = 0.15;
             } else if (textarea.value == "ode to joy") {
                 // Change parameters for Bach's toccata
@@ -477,6 +500,7 @@ const plotsManager = new function () {
                 plotInputs.get('noise').value = 0.05;
                 plotInputs.get('sigma-1').value = 0.5;
                 plotInputs.get('sigma-2').value = 2;
+                useTwoWindows = true;
                 plotInputs.get('zoom').value = 0.5;
             }
 
@@ -485,7 +509,7 @@ const plotsManager = new function () {
 
             // Updates the textarea height
             textarea.style.height = "auto";
-            textarea.style.height = textarea.scrollHeight - 20 + "px";
+            textarea.style.height = textarea.scrollHeight + "px";
         }
 
         changePlot();
@@ -512,31 +536,47 @@ const plotsManager = new function () {
         plotInputs.set(id, document.getElementById(id));
     });
 
-    // Sets listeners for input boxes
-    plotInputs.forEach((input) => {
-        input.onkeyup = (e) => {
-            if (e.code === "Enter" && !autoRefresh && !e.ctrlKey) {
-                changePlot();
-            }
-        }
+    // Sets listeners for input boxes: a new value is used as soon as it is there
+    plotInputs.forEach((input, id) => {
+        firstValues[id] = input.value;
+        let used = input.value;
+        let waiting;
 
-        input.onchange = () => {
-            if (autoRefresh) changePlot();
-        }
-    });
-
-    document.onkeyup = (e) => {
-        if (e.ctrlKey && e.code === "Enter") {
+        const use = () => {
+            clearTimeout(waiting);
+            // Not a number: back to the last one
+            if (!Number.isFinite(parseFloat(input.value.replace(",", ".")))) input.value = used;
+            input.value = parseFloat(input.value.replace(",", "."));
+            if (input.value == used) return;
+            used = input.value;
             changePlot();
         }
-    }
+
+        input.onchange = use;
+        input.onfocus = () => {
+            used = input.value;
+            input.select();
+        }
+        input.onkeydown = (e) => {
+            if (e.code === "Enter") {
+                use();
+            } else if (e.code === "ArrowUp" || e.code === "ArrowDown") {
+                // The arrows change it a little
+                e.preventDefault();
+                const step = +input.dataset.step * (e.code === "ArrowUp" ? 1 : -1);
+                input.value = Math.max(0, +(parseFloat(input.value) + step).toFixed(3));
+                clearTimeout(waiting);
+                waiting = setTimeout(use, 250);
+            }
+        }
+    });
 
     /**
      * Updates the input boxes and the respective variables.
      */
     function updateInputBoxes() {
         // Signal
-        signalNumPoints = constrain(getInputNumber(plotInputs, 'signal-num-points'), 1, Infinity);
+        signalNumPoints = constrain(getInputNumber(plotInputs, 'signal-num-points'), 100, 5000);
         timeScale = constrain(getInputNumber(plotInputs, 'time-scale'), 0, Infinity);
         baseFreq = constrain(getInputNumber(plotInputs, 'base-freq'), 0, Infinity);
         volume = constrain(getInputNumber(plotInputs, 'volume'), 0, Infinity);
@@ -545,29 +585,19 @@ const plotsManager = new function () {
 
         // Window
         sigma1 = getInputNumber(plotInputs, 'sigma-1');
-        const sigma2Input = plotInputs.get('sigma-2').value;
-        if (sigma2Input.localeCompare("no") == 0) {
-            useTwoWindows = false;
-            showWindow2 = false;
-            // Uncheck the window button (indicating it is movable)
-            setWindowButtonState(false);
-        } else {
-            useTwoWindows = true;
-            showWindow2 = true;
-            sigma2 = getInputNumber(plotInputs, 'sigma-2');
-            // Check the window button if previously active;
-            setWindowButtonState(true);
-        }
+        sigma2 = getInputNumber(plotInputs, 'sigma-2');
+        press(secondWindowButton, useTwoWindows);
+        secondWindowControls.hidden = !useTwoWindows;
 
         // Gabor
-        timeRate = constrain(getInputNumber(plotInputs, 't-rate'), 0, Infinity);
-        freqRate = constrain(getInputNumber(plotInputs, 'f-rate'), 0, Infinity);
+        timeRate = constrain(Math.round(getInputNumber(plotInputs, 't-rate')), 1, Infinity);
+        freqRate = constrain(Math.round(getInputNumber(plotInputs, 'f-rate')), 1, Infinity);
         padding = getInputNumber(plotInputs, 'zoom');
 
         // Fourier
         fourierScale = constrain(getInputNumber(plotInputs, 'fourier-scale'), 0, 1);
         fourierPower = getInputNumber(plotInputs, 'fourier-power');
-        fourierFreqRate = constrain(getInputNumber(plotInputs, 'f-rate', 0, Infinity));
+        fourierFreqRate = freqRate;
 
         // Processing and synthesis
         denoiseFactor = constrain(getInputNumber(plotInputs, 'denoise'), 0, 1);
@@ -584,31 +614,30 @@ const plotsManager = new function () {
         }, 50);
     }
 
-    windowMoveButtons[0].onclick = () => {
-        toggleWindowButton(0, (movableWindows[0] == true) ? false : true);
-    }
-
-    windowMoveButtons[1].onclick = () => {
-        if (useTwoWindows)
-            toggleWindowButton(1, (movableWindows[1] == true) ? false : true);
-    }
-
     /**
-     * Check or uncheck the button that indicates a window is movable.
-     * @param {Number} index Index of the window.
-     * @param {Boolean} movable True if movable, false otherwise.
+     * Shows if a button is on or off.
+     * @param {*} button Button.
+     * @param {Boolean} on True if on, false otherwise.
      */
-    const toggleWindowButton = (index, movable) => {
-        movableWindows[index] = movable;
-        windowMoveButtons[index].style.opacity = movable ? 1 : 0.5;
+    const press = (button, on) => {
+        button.setAttribute("aria-pressed", on);
+        const eye = button.querySelector(".eye");
+        if (eye) eye.textContent = on ? "visibility" : "visibility_off";
     }
 
-    const setWindowButtonState = (active) => {
-        const movable = movableWindows[1];
-        windowMoveButtons[1].style.color = active ? "#0C95C7" : "var(--primary)";
-        windowMoveButtons[1].style.opacity = active ? (movable ? 1 : 0.5) : (movable ? 0.5 : 0.2);
-        window2VisibilityButton.style.opacity = active ? 1 : 0.2;
-        window2VisibilityButton.textContent = active ? "visibility" : "visibility_off"
+    windowMoveButtons.forEach((button, index) => {
+        press(button, movableWindows[index]);
+        button.onclick = () => {
+            movableWindows[index] = !movableWindows[index];
+            press(button, movableWindows[index]);
+        }
+    });
+
+    secondWindowButton.onclick = () => {
+        useTwoWindows = !useTwoWindows;
+        showWindow2 = true;
+        press(window2VisibilityButton, true);
+        changePlot();
     }
 
     /**
@@ -629,8 +658,6 @@ const plotsManager = new function () {
     fourierVisibilityButton.onclick = () => {
         if (!isEditable.current) {
             toggleFourier(!fourierVisible.current, fourierMovable);
-
-            toggleVisibilityButton(fourierVisibilityButton, fourierVisible.current);
 
             if (fourierVisible.current) {
                 isEditable.previous = isEditable.current;
@@ -654,8 +681,10 @@ const plotsManager = new function () {
         plots.get("fourier").setVisibility(visible);
         plots.get("fourier").setMovability(movable);
 
-        fourierMoveButton.style.color = visible ? "#B01A00" : "var(--primary)";
-        fourierMoveButton.style.opacity = visible ? (movable ? 1 : 0.5) : (movable ? 0.5 : 0.2);
+        press(fourierVisibilityButton, visible);
+        press(fourierMoveButton, movable);
+        fourierMoveButton.disabled = !visible;
+        document.body.classList.toggle("placing", visible && movable);
     }
 
     fourierMoveButton.onclick = () => {
@@ -682,8 +711,7 @@ const plotsManager = new function () {
     const toggleProcessed = (visible) => {
         showProcessed = visible;
 
-        processedButton.style.color = visible ? "#B01A00" : "var(--primary)";
-        processedButton.style.opacity = visible ? 1 : 0.5;
+        press(processedButton, visible);
     }
 
     processedButton.onclick = () => {
@@ -704,10 +732,11 @@ const plotsManager = new function () {
     const toggleEdit = (editable) => {
         isEditable.current = editable;
 
-        editButton.style.color = editable ? "#B01A00" : "var(--primary)";
-        editButton.style.opacity = editable ? 1 : 0.5;
+        press(editButton, editable);
+        document.body.classList.toggle("selecting", editable);
 
-        selectionArea.style.visibility = editable ? "visible" : "collapse";
+        selectionArea.style.visibility = "collapse";
+        publicAPIs.setCuttable(false);
     }
 
     editButton.onclick = () => {
@@ -717,13 +746,8 @@ const plotsManager = new function () {
         if (isEditable.current) {
             fourierVisible.previous = fourierVisible.current;
             toggleFourier(false, fourierMovable);
-            toggleVisibilityButton(fourierVisibilityButton, false);
-            document.getElementById("fourier-visible").value = "no";
         } else {
             toggleFourier(fourierVisible.previous, fourierMovable);
-            toggleVisibilityButton(fourierVisibilityButton, fourierVisible.previous);
-            document.getElementById("fourier-visible").value = fourierVisible.previous ?
-                "yes" : "no";
         }
     }
 
@@ -738,14 +762,16 @@ const plotsManager = new function () {
         }
     }
 
-    const toggleVisibilityButton = (button, visible) => {
-        button.textContent = visible ? "visibility" : "visibility_off"
-        button.style.opacity = visible ? 1 : 0.5;
+    /**
+     * There is something to cut, or not.
+     */
+    publicAPIs.setCuttable = (cuttable) => {
+        cutButton.disabled = !cuttable;
     }
 
     amplitudesButton.onclick = () => {
         showAmplitudes = !showAmplitudes;
-        amplitudesButton.style.opacity = showAmplitudes ? 1 : 0.5;
+        press(amplitudesButton, showAmplitudes);
         plots.get('window').setAmplitudesVisibility(showAmplitudes);
         plots.get('window').drawPlot();
         plots.get('synthesis').setAmplitudesVisibility(showAmplitudes);
@@ -754,14 +780,14 @@ const plotsManager = new function () {
 
     signalVisibilityButton.onclick = () => {
         showSignal = !showSignal;
-        toggleVisibilityButton(signalVisibilityButton, showSignal);
+        press(signalVisibilityButton, showSignal);
         plots.get('window').setSignalVisibility(showSignal);
         plots.get('window').drawPlot();
     }
 
     window1VisibilityButton.onclick = () => {
         showWindow1 = !showWindow1;
-        toggleVisibilityButton(window1VisibilityButton, showWindow1);
+        press(window1VisibilityButton, showWindow1);
         plots.get('window').setWindow1Visibility(showWindow1);
         plots.get('window').drawPlot();
     }
@@ -769,7 +795,7 @@ const plotsManager = new function () {
     window2VisibilityButton.onclick = () => {
         if (useTwoWindows) {
             showWindow2 = !showWindow2;
-            toggleVisibilityButton(window2VisibilityButton, showWindow2);
+            press(window2VisibilityButton, showWindow2);
             plots.get('window').setWindow2Visibility(showWindow2);
             plots.get('window').drawPlot();
         }
@@ -777,12 +803,6 @@ const plotsManager = new function () {
 
     refreshButton.onclick = () => {
         changePlot();
-    }
-
-    autoRefreshButton.onclick = () => {
-        autoRefresh = !autoRefresh;
-        autoRefreshButton.style.opacity = autoRefresh ? 1 : 0.2;
-        autoRefreshButton.style.color = autoRefresh ? "var(--accent)" : "var(--primary)";
     }
 
     /**

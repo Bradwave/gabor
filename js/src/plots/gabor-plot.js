@@ -114,8 +114,6 @@ let gaborPlot = function (idNumber, inputGaborTransform, options = []) {
         selectionArea = options.selectionArea;
 
         scaledSpectrogram = gaborTransform.getScaledSpectrogram();
-
-        console.log("!")
     }
 
     // Creates the plot
@@ -154,74 +152,59 @@ let gaborPlot = function (idNumber, inputGaborTransform, options = []) {
         cellHeight = height / numPoints;
     }
 
-    plot.getCanvas().onmousedown = (e) => {
+    /**
+     * Position within the element, never outside of it.
+     */
+    const positionOf = (e) => {
+        const rect = plot.getCanvas().getBoundingClientRect();
+        return [constrain(e.clientX - rect.left, 0, rect.width), constrain(e.clientY - rect.top, 0, rect.height)];
+    }
+
+    const showSelection = (visible) => {
+        selectionArea.style.opacity = visible ? 1 : 0;
+        selectionArea.style.visibility = visible ? "visible" : "hidden";
+    }
+
+    // With the mouse, a finger or a pen
+    plot.getCanvas().onpointerdown = (e) => {
         if (isEditable) {
             selecting = true;
-            const rect = e.target.getBoundingClientRect();
-            // Position within the element
-            x1 = e.clientX - rect.left;
-            y1 = e.clientY - rect.top;
+            selected = false;
+            plot.getCanvas().setPointerCapture(e.pointerId);
 
-            selectionArea.style.left = x1 + 'px';
-            selectionArea.style.top = y1 + 'px';
+            [x1, y1] = [x2, y2] = positionOf(e);
+
             selectionArea.style.width = '0px';
             selectionArea.style.height = '0px';
-
-            selectionArea.style.opacity = 1;
-            selectionArea.style.visibility = "visible";
+            showSelection(false);
         }
     }
 
-    plot.getCanvas().onmousemove = (e) => {
+    plot.getCanvas().onpointermove = (e) => {
         if (isEditable && selecting) {
-            selected = false;
+            [x2, y2] = positionOf(e);
 
-            const rect = e.target.getBoundingClientRect();
-            // Position within the element
-            x2 = e.clientX - rect.left;
-            y2 = e.clientY - rect.top;
-
-            if (x2 > x1) {
-                selectionArea.style.width = x2 - x1 + 'px';
-            } else {
-                selectionArea.style.left = x2 + "px";
-                selectionArea.style.width = x1 - x2 + 'px';
-            }
-            if (y2 > y1) {
-                selectionArea.style.height = y2 - y1 + 'px';
-            } else {
-                selectionArea.style.top = y2 + 'px';
-                selectionArea.style.height = y1 - y2 + 'px';
-            }
+            selectionArea.style.left = Math.min(x1, x2) + 'px';
+            selectionArea.style.top = Math.min(y1, y2) + 'px';
+            selectionArea.style.width = Math.abs(x2 - x1) + 'px';
+            selectionArea.style.height = Math.abs(y2 - y1) + 'px';
+            showSelection(true);
         }
     }
 
-    plot.getCanvas().onmouseup = () => {
-        if (isEditable) {
-            if (isBetween(x2, x1 - 2, x1 + 2) && isBetween(y2, y1 - 2, y1 + 2)) {
-                selected = false;
-                selectionArea.style.opacity = 0;
-                selectionArea.style.visibility = "hidden";
-            } else {
-                selected = true;
-            }
+    plot.getCanvas().onpointerup = plot.getCanvas().onpointercancel = () => {
+        if (isEditable && selecting) {
+            // A press without moving takes the selection away
+            selected = !(isBetween(x2, x1 - 2, x1 + 2) && isBetween(y2, y1 - 2, y1 + 2));
             selecting = false;
+            showSelection(selected);
+            plotsManager.setCuttable(selected);
         }
     }
 
-    plot.getCanvas().onclick = (e) => {
-        const rect = e.target.getBoundingClientRect();
-        // Position within the element
-        x2 = e.clientX - rect.left;
-        y2 = e.clientY - rect.top;
-
-        if (isBetween(x2, x1 - 2, x1 + 2) && isBetween(y2, y1 - 2, y1 + 2)) {
-            selecting = false;
-            selected = false;
-            selectionArea.style.opacity = 0;
-            selectionArea.style.visibility = "hidden";
-        }
-    }
+    // A new spectrogram starts with nothing selected
+    showSelection(false);
+    plotsManager.setCuttable(false);
 
     publicAPIs.cutArea = () => {
         if (selected) {
@@ -232,6 +215,9 @@ let gaborPlot = function (idNumber, inputGaborTransform, options = []) {
             const omega2 = 1 - dpi * (y1 < y2 ? y1 / height : y2 / height);
 
             gaborTransform.cutSpectrogram(t1, t2, omega1, omega2);
+            selected = false;
+            showSelection(false);
+            plotsManager.setCuttable(false);
             scaledSpectrogram = gaborTransform.getScaledSpectrogram();
         }
     }
@@ -242,6 +228,10 @@ let gaborPlot = function (idNumber, inputGaborTransform, options = []) {
     publicAPIs.drawPlot = () => {
         // Clears the canvas
         ctx.clearRect(0, 0, width, height);
+
+        // From the background to the ink
+        const from = parseInt(themeColor("background").slice(1, 3), 16);
+        const to = parseInt(themeColor("primary").slice(1, 3), 16);
 
         for (let i = 0; i < numPoints; i += timeRate) {
             for (let j = 0; j < numPoints; j += freqRate) {
@@ -256,10 +246,8 @@ let gaborPlot = function (idNumber, inputGaborTransform, options = []) {
 
                 // Draws the cell
                 ctx.beginPath();
-                ctx.fillStyle = "rgb("
-                    + (255 - alpha * 255) + ", "
-                    + (255 - alpha * 255) + ", "
-                    + (255 - alpha * 255) + ")";
+                const grey = from + alpha * (to - from);
+                ctx.fillStyle = "rgb(" + grey + ", " + grey + ", " + grey + ")";
                 ctx.rect(
                     xPos, yPos,
                     Math.round((i + timeRate) * cellWidth) - xPos,
@@ -274,7 +262,7 @@ let gaborPlot = function (idNumber, inputGaborTransform, options = []) {
      * Clears the plot.
      */
     publicAPIs.clearPlot = () => {
-        ctx.fillStyle = "#ffffff";
+        ctx.fillStyle = themeColor("background");
 
         ctx.beginPath();
         ctx.rect(0, 0, width, height);

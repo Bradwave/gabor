@@ -184,30 +184,25 @@ let windowPlot = function (idNumber) {
 
     // Moves the position of the window
 
-    plot.getCanvas().onclick = (e) => {
-        moveWindow(e);
-    }
-
     /**
      * True if the windows are being move, false otherwise.
      */
     let movingWindow = false;
 
-    plot.getCanvas().onmousedown = (e) => {
+    // With the mouse, a finger or a pen
+    plot.getCanvas().onpointerdown = (e) => {
         movingWindow = true;
+        plot.getCanvas().setPointerCapture(e.pointerId);
+        moveWindow(e);
     }
 
-    plot.getCanvas().onmousemove = (e) => {
+    plot.getCanvas().onpointermove = (e) => {
         if (movingWindow) {
             moveWindow(e);
         }
     }
 
-    plot.getCanvas().onmouseup = () => {
-        movingWindow = false;
-    }
-
-    plot.getCanvas().onmouseout = () => {
+    plot.getCanvas().onpointerup = plot.getCanvas().onpointercancel = () => {
         movingWindow = false;
     }
 
@@ -220,7 +215,7 @@ let windowPlot = function (idNumber) {
         // x position within the element
         const x = e.clientX - rect.left;
         // Position in the signal
-        const currentPosition = (x * dpi) / width;
+        const currentPosition = constrain((x * dpi) / width, 0, 1);
 
         if (plotsManager.isWindowMovable(0)) windowPositions[0] = currentPosition;
         if (plotsManager.isWindowMovable(1) && useTwoWindows) windowPositions[1] = currentPosition;
@@ -241,8 +236,8 @@ let windowPlot = function (idNumber) {
         // Draws the signal
         if (showSignal) {
             ctx.lineWidth = .75;
-            ctx.strokeStyle = (showWindow1 || showWindow2) ?
-                "rgb(0, 0, 0, .25)" : "rgb(0, 0, 0, .75)"
+            ctx.strokeStyle = themeColor("primary");
+            ctx.globalAlpha = (showWindow1 || showWindow2) ? .3 : .75;
 
             if (showAmplitudes) {
                 for (let i = 1; i < numPoints; i++) {
@@ -267,9 +262,11 @@ let windowPlot = function (idNumber) {
             }
         }
 
+        ctx.globalAlpha = 1;
+
         // Draws the second window if present
         if (useTwoWindows && showWindow2) {
-            ctx.strokeStyle = "#06688c"
+            ctx.strokeStyle = themeColor("window-2-signal");
             ctx.lineWidth = 1;
 
             ctx.beginPath();
@@ -286,7 +283,7 @@ let windowPlot = function (idNumber) {
         }
 
         if (showWindow1) {
-            ctx.strokeStyle = "#8c1500"
+            ctx.strokeStyle = themeColor("window-signal");
             ctx.lineWidth = 1;
 
             ctx.beginPath();
@@ -304,7 +301,7 @@ let windowPlot = function (idNumber) {
 
         // Draws the second window if present
         if (useTwoWindows && showWindow2) {
-            ctx.strokeStyle = "#0c95c7";
+            ctx.strokeStyle = themeColor("window-2");
             ctx.lineWidth = 1.15;
 
             ctx.beginPath();
@@ -329,7 +326,7 @@ let windowPlot = function (idNumber) {
 
         // Draws the window
         if (showWindow1) {
-            ctx.strokeStyle = "#B01A00";
+            ctx.strokeStyle = themeColor("window");
             ctx.lineWidth = 1.25;
 
             ctx.beginPath();
@@ -357,7 +354,7 @@ let windowPlot = function (idNumber) {
      * Clears the plot.
      */
     publicAPIs.clearPlot = () => {
-        ctx.fillStyle = "#ffffff";
+        ctx.fillStyle = themeColor("background");
 
         ctx.beginPath();
         ctx.rect(0, 0, width, height);
