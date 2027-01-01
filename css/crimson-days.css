@@ -76,9 +76,11 @@
 
 /* -- Scrollbar -- */
 
+/* A thin round bar, with some room around it */
+
 ::-webkit-scrollbar {
     width: 10px;
-    height: 6px;
+    height: 10px;
 }
 
 ::-webkit-scrollbar-track {
@@ -86,15 +88,24 @@
 }
 
 ::-webkit-scrollbar-thumb {
-    background: color-mix(in srgb, var(--primary) 9%, transparent);
+    border: 3px solid transparent;
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--primary) 22%, transparent) padding-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-    background: color-mix(in srgb, var(--primary) 19%, transparent);
+    background-color: color-mix(in srgb, var(--primary) 40%, transparent);
 }
 
 ::-webkit-scrollbar-thumb:active {
-    background: var(--accent);
+    background-color: var(--accent);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+    * {
+        scrollbar-width: thin;
+        scrollbar-color: color-mix(in srgb, var(--primary) 22%, transparent) transparent;
+    }
 }
 
 /* -- Focus -- */
@@ -127,7 +138,6 @@ body {
     background-color: var(--background);
     font-family: monospace;
     color: var(--secondary);
-    scrollbar-width: thin;
 }
 
 .page-container {
@@ -298,12 +308,12 @@ div.plot-controls {
     padding: 16px 30px 12px 20px;
     border-radius: 14px;
     background-color: var(--background);
-    box-shadow: 0 0 24px var(--shade);
+    box-shadow: 0 1px 6px var(--shade);
     transition: none;
 }
 
 :root[data-theme="dark"] .views {
-    box-shadow: 0 0 0 1px #ffffff1c, 0 4px 24px var(--shade);
+    box-shadow: 0 0 0 1px #ffffff1c, 0 1px 6px var(--shade);
 }
 
 /* Only a thin edge for the plot in use: one shadow is enough */
@@ -419,8 +429,8 @@ div.plot-controls {
 }
 
 #time-bar .range {
-    top: 6.5px;
-    height: 3px;
+    top: 7px;
+    height: 2px;
 }
 
 #frequency-bar {
@@ -438,8 +448,8 @@ div.plot-controls {
 }
 
 #frequency-bar .range {
-    left: 6.5px;
-    width: 3px;
+    left: 7px;
+    width: 2px;
 }
 
 div.play-pause-plot {
@@ -523,19 +533,22 @@ div.loading-container {
     flex-wrap: wrap;
     justify-content: center;
     align-items: center;
-    gap: 6px;
-    margin-bottom: 12px;
+    gap: 5px;
+    margin-bottom: 8px;
+    font-size: 8pt;
+    color: var(--hidden);
 }
 
 #examples span {
-    margin-right: 6px;
+    margin-right: 3px;
 }
 
 #examples button {
-    height: 26px;
-    padding: 0 9px;
+    position: relative;
+    height: 19px;
+    padding: 0 6px;
     border: 1px solid var(--line);
-    border-radius: 4px;
+    border-radius: 3px;
     background: none;
     color: var(--secondary);
     font: inherit;
@@ -905,12 +918,16 @@ div.selection-area {
         height: 36px;
     }
 
-    #examples button {
-        height: 34px;
+    #examples {
+        gap: 8px;
+        margin-bottom: 14px;
     }
 
-    #examples span {
-        display: none;
+    /* More room for a finger than what is seen */
+    #examples button::after {
+        content: "";
+        position: absolute;
+        inset: -9px -4px;
     }
 
     header .tool {
@@ -1008,15 +1025,24 @@ div.selection-area {
     }
 
     .page-container {
-        padding-top: 0;
+        padding-top: 8px;
     }
 
     .views {
         position: sticky;
-        top: 0;
-        margin: 0 -14px;
-        padding: 6px 26px 8px 14px;
-        border-radius: 0 0 14px 14px;
+        top: 8px;
+        margin: 0 -9px;
+        padding: 6px 27px 8px 15px;
+    }
+
+    /* What scrolls is not seen above the card */
+    body::before {
+        content: "";
+        position: fixed;
+        z-index: 9;
+        inset: 0 0 auto;
+        height: 24px;
+        background-color: var(--background);
     }
 
     .views .plot-container {
