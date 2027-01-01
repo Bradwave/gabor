@@ -40,13 +40,13 @@
 }
 
 :root[data-theme="dark"] {
-    --background: #1b1b1b;
+    --background: #242424;
     --hidden: #9a9a9a;
     --accent: #ff5b3d;
     --primary: #ffffff;
     --secondary: #e4e4e4;
     --line: #ffffff50;
-    --shade: #000000b0;
+    --shade: #000000;
     --window: #ff5b3d;
     --window-signal: #e0482b;
     --window-2: #35b5e8;
@@ -161,14 +161,6 @@ header {
     justify-content: center;
     align-items: center;
     margin-bottom: 20pt;
-}
-
-/* Theme and full screen (js/src/theme.js), like the icons beside them */
-
-header .tool svg {
-    width: 17px;
-    height: 17px;
-    stroke-width: 2.8;
 }
 
 .tool[hidden] {
@@ -352,7 +344,6 @@ div.loading-container {
     max-width: 620px;
     margin: 20pt auto 0;
     font-size: 10pt;
-    font-weight: 600;
 }
 
 #examples {
@@ -402,7 +393,7 @@ input.input-box {
     background-color: transparent;
     outline: none;
     border-width: 0;
-    border-bottom: var(--line) solid 2px;
+    border-bottom: var(--line) solid 1px;
     border-radius: 0;
     color: var(--secondary);
     text-align: center;
@@ -450,19 +441,23 @@ textarea.input-area {
 
 /* -- 2.6 Buttons -- */
 
-.material-symbols-outlined {
-    font-size: 12pt;
-    user-select: none;
-}
+/* Theme and full screen (js/src/theme.js) have the same size and line of the others */
 
-.material-symbols-outlined.sideways {
-    transform: rotate(90deg);
+.icon, .tool svg {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 .tool {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 5px;
     height: 26px;
     padding: 0 3px;
     border: 0;
@@ -501,7 +496,6 @@ textarea.input-area {
 #examples .tool {
     padding: 0 8px;
     font-size: 9pt;
-    font-weight: normal;
 }
 
 div.selection-area {
@@ -515,6 +509,12 @@ div.selection-area {
     background-color: color-mix(in srgb, var(--accent) 15%, transparent);
     border: 1px solid var(--accent);
     transition: opacity .1s ease-in-out;
+}
+
+/* On the dark theme a shadow alone is hard to see: it gets a thin light edge */
+
+:root[data-theme="dark"] :is(canvas.plot.main:focus, canvas.focused) {
+    box-shadow: 0 0 0 1px #ffffff26, 0 4px 20px var(--shade);
 }
 
 /* -- 2.8 Phones -- */
@@ -535,5 +535,52 @@ div.selection-area {
 
     header .tool {
         padding: 0 8px;
+    }
+
+    header {
+        margin-bottom: 8px;
+    }
+}
+
+/* The views stay on top, the controls scroll below */
+
+@media (max-width: 640px) and (min-height: 560px) {
+    body {
+        align-items: start;
+    }
+
+    .page-container {
+        padding-top: 0;
+    }
+
+    .views {
+        position: sticky;
+        z-index: 10;
+        top: 0;
+        margin: 0 -14px;
+        padding: 8px 14px 2px;
+        background-color: var(--background);
+        box-shadow: 0 6px 12px -6px var(--shade);
+        transition: none;
+    }
+
+    :root[data-theme="dark"] .views {
+        box-shadow: 0 1px 0 #ffffff26, 0 12px 20px -4px var(--shade);
+    }
+
+    .views .plot-container {
+        margin-bottom: 8px;
+    }
+
+    .views canvas.plot {
+        height: clamp(50px, 8dvh, 75px);
+    }
+
+    .views :is(#canvas-gabor, #canvas-fourier) {
+        height: clamp(120px, 21dvh, 200px);
+    }
+
+    .input-container {
+        margin-top: 14px;
     }
 }

@@ -587,7 +587,7 @@ const plotsManager = new function () {
         sigma1 = getInputNumber(plotInputs, 'sigma-1');
         sigma2 = getInputNumber(plotInputs, 'sigma-2');
         secondWindowButton.title = useTwoWindows ? "Remove the second window" : "Add a second window";
-        secondWindowButton.querySelector("span").textContent = useTwoWindows ? "remove" : "add";
+        setIcon(secondWindowButton, useTwoWindows ? "remove" : "add");
         secondWindowControls.hidden = !useTwoWindows;
 
         // Gabor
@@ -616,14 +616,20 @@ const plotsManager = new function () {
     }
 
     /**
+     * Changes the icon of a button.
+     * @param {*} button Button.
+     * @param {String} name Name of the icon, in index.html.
+     */
+    const setIcon = (button, name) => button.querySelector("use").setAttribute("href", "#icon-" + name);
+
+    /**
      * Shows if a button is on or off.
      * @param {*} button Button.
      * @param {Boolean} on True if on, false otherwise.
      */
     const press = (button, on) => {
         button.setAttribute("aria-pressed", on);
-        const eye = button.querySelector(".eye");
-        if (eye) eye.textContent = on ? "visibility" : "visibility_off";
+        if (button.querySelector(".eye")) setIcon(button, on ? "eye" : "eye-off");
     }
 
     windowMoveButtons.forEach((button, index) => {
