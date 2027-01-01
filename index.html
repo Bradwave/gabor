@@ -12,6 +12,8 @@
     <title>Gabor Transform</title>
 
     <link rel="icon" type="image/png" href="imgs/icon.png">
+    <!-- Only the signs of the music sheet: clefs, rests, sharp and flat -->
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Music&text=%F0%9D%84%9E%F0%9D%84%A2%F0%9D%84%BD%F0%9D%84%BE%F0%9D%84%BF%E2%99%AF%E2%99%AD&display=block">
     <link rel="stylesheet" href="css/crimson-days.css">
     <script src="js/src/theme.js"></script>
 
@@ -66,6 +68,7 @@
             <div class="plot-container">
                 <div class="plot-label">signal<button type="button" class="tool" data-play="signal" title="Play" aria-label="Play"><svg class="icon" aria-hidden="true"><use href="#icon-play"/></svg></button></div>
                 <div class="playhead"></div>
+                <label class="with-slider tempo" title="Tempo: quarter notes in a minute. It only changes the sound"><span>tempo</span><input type="range" class="slider" data-for="tempo" min="30" max="300" step="5" tabindex="-1" aria-hidden="true"><input id="tempo" class="input-box" type="text" inputmode="decimal" maxlength="3" data-step="5" value="120"></label>
                 <canvas name="plot" class="plot main" id="canvas-window" tabindex="0" aria-label="Signal and window"></canvas>
                 <div name="plot-loader" id="loader-1" class="plot loader"></div>
             </div>
@@ -91,16 +94,17 @@
             </div>
 
             <div class="input-container" id="input-container-1">
+                <div id="examples" role="group" aria-label="Ready tracks">
+                    <span>tracks</span>
+                    <button type="button" data-sheet="chord" aria-pressed="true">chords</button>
+                    <button type="button" data-sheet="ode to joy" aria-pressed="false">ode to joy</button>
+                    <button type="button" data-sheet="bach toccata" aria-pressed="false">bach toccata</button>
+                </div>
                 <textarea class="input-area" id="music-sheet" rows="1" spellcheck="false" aria-label="Notes"
-                    title="note and octave / length : volume, _ is a pause; each [ ] is a voice">[a#/1 a1/2:2 a2/1.5:0.5]; [f1/2:1.5 _/1.5 g&1/0.5]</textarea>
+                    title="note and octave (a-1 is lower, a2 higher) / length : volume, _ is a pause; each [ ] is a voice">[a#/1 a1/2:2 a2/1.5:0.5]; [f1/2:1.5 _/1.5 g&1/0.5]</textarea>
                 <div class="sheet" id="sheet">
                     <div class="staves"></div>
                     <div class="sheet-tools"></div>
-                </div>
-                <div id="examples">
-                    <button type="button" class="tool" data-sheet="chord">chords</button>
-                    <button type="button" class="tool" data-sheet="ode to joy">ode to joy</button>
-                    <button type="button" class="tool" data-sheet="bach toccata">bach toccata</button>
                 </div>
 
                 <div class="row">

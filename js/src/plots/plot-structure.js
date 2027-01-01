@@ -48,9 +48,9 @@ const themeColor = (name) => getComputedStyle(document.documentElement).getPrope
         canvas.setAttribute('height', Math.round(styleHeight * dpi));
         canvas.setAttribute('width', Math.round(styleWidth * dpi));
 
-        // Saves the width and height of the resized canvas, multiplied by dpi?
-        width = Math.round(canvas.offsetWidth * dpi);
-        height = Math.round(canvas.offsetHeight * dpi);
+        // All of its pixels: computed again from the page they could be one less, and a black line would be left at the end
+        width = canvas.width;
+        height = canvas.height;
     }
 
     /**

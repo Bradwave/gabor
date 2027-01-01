@@ -290,6 +290,33 @@ div.plot-controls {
     user-select: none;
 }
 
+/* The three plots are on the same card, above everything else. The notes and the values are below it */
+
+.views {
+    position: relative;
+    z-index: 10;
+    padding: 16px 30px 12px 20px;
+    border-radius: 14px;
+    background-color: var(--background);
+    box-shadow: 0 0 24px var(--shade);
+    transition: none;
+}
+
+:root[data-theme="dark"] .views {
+    box-shadow: 0 0 0 1px #ffffff1c, 0 4px 24px var(--shade);
+}
+
+/* Only a thin edge for the plot in use: one shadow is enough */
+
+.views :is(canvas.plot.main:focus, canvas.focused), :root[data-theme="dark"] .views :is(canvas.plot.main:focus, canvas.focused) {
+    transform: none;
+    box-shadow: none;
+}
+
+.views canvas.plot:focus-visible {
+    box-shadow: 0 0 0 1px var(--line) !important;
+}
+
 /* Names of the plots, in the room between them */
 
 .plot-label {
@@ -485,15 +512,66 @@ div.loading-container {
 
 .input-container {
     max-width: 680px;
-    margin: 20pt auto 0;
+    margin: 28px auto 0;
     font-size: 10pt;
 }
+
+/* Ready tracks: the one that is there has the look of the title */
 
 #examples {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    margin-bottom: 8px;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 12px;
+}
+
+#examples span {
+    margin-right: 6px;
+}
+
+#examples button {
+    height: 26px;
+    padding: 0 9px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: none;
+    color: var(--secondary);
+    font: inherit;
+    cursor: pointer;
+}
+
+#examples button[aria-pressed="true"] {
+    border-color: var(--secondary);
+    background-color: var(--secondary);
+    color: var(--background);
+}
+
+@media (hover: hover) {
+    #examples button[aria-pressed="false"]:hover {
+        border-color: var(--accent);
+        color: var(--accent);
+    }
+}
+
+/* Beside the name of the signal, over its right end */
+
+.tempo {
+    position: absolute;
+    z-index: 10;
+    right: 0;
+    bottom: 100%;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 20px;
+    font-size: 8pt;
+    color: var(--hidden);
+}
+
+.tempo input.input-box {
+    width: 28px;
 }
 
 .row {
@@ -652,7 +730,7 @@ textarea.input-area {
 
 .staves svg {
     display: block;
-    cursor: crosshair;
+    cursor: none;
     outline: none;
     user-select: none;
 }
@@ -667,6 +745,20 @@ textarea.input-area {
     stroke-width: 1.3;
     stroke-linecap: round;
     stroke-linejoin: round;
+}
+
+.sheet text {
+    fill: currentColor;
+    font-size: 9px;
+    text-anchor: middle;
+}
+
+.sheet text.sign {
+    font: 36px "Noto Music", "Bravura Text", "Apple Symbols", "Segoe UI Symbol", serif;
+}
+
+.sheet text.accidental {
+    font-size: 30px;
 }
 
 .sheet .full {
@@ -685,7 +777,11 @@ textarea.input-area {
 }
 
 .staves .ghost {
-    opacity: .25;
+    opacity: .4;
+}
+
+.staves .under:not(.selected) {
+    color: var(--accent);
 }
 
 .sheet-tools {
@@ -758,7 +854,7 @@ textarea.input-area {
     color: var(--window-2);
 }
 
-.tool[aria-pressed="false"], #examples .tool {
+.tool[aria-pressed="false"] {
     opacity: 0.55;
 }
 
@@ -772,11 +868,6 @@ textarea.input-area {
         color: var(--accent);
         opacity: 1;
     }
-}
-
-#examples .tool {
-    padding: 0 8px;
-    font-size: 9pt;
 }
 
 div.selection-area {
@@ -812,6 +903,14 @@ div.selection-area {
 
     .row h2, .row label, .tool {
         height: 36px;
+    }
+
+    #examples button {
+        height: 34px;
+    }
+
+    #examples span {
+        display: none;
     }
 
     header .tool {
@@ -854,13 +953,54 @@ div.selection-area {
         height: 13px;
     }
 
-    /* Room for the bar of the frequencies */
-    .views .plot-container {
-        margin-right: 12px;
+}
+
+/* The views stay where they are, and the editor scrolls below them: on its own, as wide as the window */
+
+@media (min-width: 641px) and (min-height: 560px) {
+    .page-container {
+        padding-bottom: 0;
+    }
+
+    .page-content {
+        display: flex;
+        flex-direction: column;
+        max-height: calc(100dvh - 20px);
+    }
+
+    .views {
+        flex: none;
+    }
+
+    .views canvas.plot {
+        height: clamp(48px, 8svh, 75px);
+    }
+
+    .views :is(#canvas-gabor, #canvas-fourier) {
+        height: clamp(110px, 22svh, 200px);
+    }
+
+    .input-container {
+        box-sizing: border-box;
+        flex: 0 1 auto;
+        min-height: 0;
+        width: 100vw;
+        max-width: none;
+        /* It goes a little under the card */
+        margin: -16px calc(50% - 50vw) 0;
+        padding: 44px calc(50vw - 360px) 24px;
+        overflow: hidden auto;
+        scrollbar-gutter: stable both-edges;
     }
 }
 
-/* The views stay on top, the controls scroll below */
+@media (min-width: 641px) and (max-width: 780px) and (min-height: 560px) {
+    .input-container {
+        padding-inline: 20px;
+    }
+}
+
+/* On a phone it is the page that scrolls */
 
 @media (max-width: 640px) and (min-height: 560px) {
     body {
@@ -873,17 +1013,10 @@ div.selection-area {
 
     .views {
         position: sticky;
-        z-index: 10;
         top: 0;
         margin: 0 -14px;
-        padding: 4px 14px 2px;
-        background-color: var(--background);
-        box-shadow: 0 6px 12px -6px var(--shade);
-        transition: none;
-    }
-
-    :root[data-theme="dark"] .views {
-        box-shadow: 0 1px 0 #ffffff26, 0 12px 20px -4px var(--shade);
+        padding: 6px 26px 8px 14px;
+        border-radius: 0 0 14px 14px;
     }
 
     .views .plot-container {
@@ -899,6 +1032,6 @@ div.selection-area {
     }
 
     .input-container {
-        margin-top: 14px;
+        margin-top: 26px;
     }
 }

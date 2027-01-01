@@ -547,10 +547,14 @@ const plotsManager = new function () {
     const sheet = musicSheetEditor(document.getElementById("sheet"), (text) => {
         textarea.value = musicSheet = text;
         fitTextarea();
+        markTrack();
         changePlot();
     });
     sheet.setText(textarea.value);
-    textarea.addEventListener("input", () => sheet.setText(textarea.value, true));
+    textarea.addEventListener("input", () => {
+        sheet.setText(textarea.value, true);
+        markTrack();
+    });
 
     // Examples: what was typed to have them still works
     const firstSheet = textarea.value;
@@ -567,7 +571,16 @@ const plotsManager = new function () {
         plotView.reset();
         textarea.onchange();
         fitTextarea();
+        markTrack();
     }
+
+    /**
+     * Marks the ready track that is there, if it was not changed.
+     */
+    const tracks = [...document.querySelectorAll("#examples button")];
+    const markTrack = () => tracks.forEach(button => {
+        button.setAttribute("aria-pressed", sheet.isSame(textarea.value, musicManager.getMusicSheet(button.dataset.sheet) || firstSheet));
+    });
 
     // Sets listeners for textarea
     textarea.onchange = () => {
@@ -606,6 +619,8 @@ const plotsManager = new function () {
         }
 
         sheet.setText(musicSheet);
+        fitTextarea();
+        markTrack();
         changePlot();
     }
 
@@ -617,7 +632,7 @@ const plotsManager = new function () {
         'sigma-1', 'sigma-2',
         't-rate', 'f-rate', 'zoom',
         'fourier-power', 'fourier-scale',
-        'denoise'
+        'denoise', 'tempo'
     ];
 
     /**
@@ -705,6 +720,8 @@ const plotsManager = new function () {
             updateInputBoxes();
             if (!fourierVisible.current) fourierVisibilityButton.onclick();
             drawFourier();
+        } else if (id === "tempo") {
+            updateInputBoxes();
         } else {
             changePlot();
         }
@@ -741,6 +758,9 @@ const plotsManager = new function () {
 
         // Processing and synthesis
         denoiseFactor = constrain(getInputNumber(plotInputs, 'denoise'), 0, 1);
+
+        // Sound
+        player.setTempo(constrain(getInputNumber(plotInputs, 'tempo'), 10, 600));
 
         sliders.forEach(slider => slider.place());
     }

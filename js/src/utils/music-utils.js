@@ -123,11 +123,11 @@ const musicManager = new function () {
                 let noteValue = noteStructure[0];
 
                 const isSilence = noteValue.includes("_");
-                const withoutOctave = isNaN(noteValue.slice(-1));
-                const noteOctave = isSilence ? 0 :
-                    (withoutOctave ? 0 : parseInt(noteValue.slice(-1)));
+                // The octave can go below zero: a-1 is lower than a
+                const octave = noteValue.match(/-?\d$/);
+                const noteOctave = isSilence || !octave ? 0 : parseInt(octave[0]);
                 const noteName = isSilence ? "a" :
-                    (withoutOctave ? noteValue : noteValue.slice(0, -1));
+                    (octave ? noteValue.slice(0, octave.index) : noteValue);
 
                 // Divides the note duration from the volume
                 let noteProperties = withDuration ?

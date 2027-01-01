@@ -50,7 +50,7 @@ const musicSheetEditor = function (container, onEdit) {
         const voices = text.toLowerCase().split(";").map(voice => {
             const inside = voice.match(/\[([^\]]*)\]/);
             return inside && inside[1].trim().split(/\s+/).map(word => {
-                const found = word.match(/^(_|[a-g][#&]?)(\d?)(?:\/(\d*\.?\d+))?(?::(\d*\.?\d+))?$/);
+                const found = word.match(/^(_|[a-g][#&]?)(-?\d)?(?:\/(\d*\.?\d+))?(?::(\d*\.?\d+))?$/);
                 return found && {
                     step: found[1] === "_" ? undefined : LETTERS.indexOf(found[1][0]) + 7 * (+found[2] || 0),
                     accidental: found[1] === "_" ? "" : found[1].slice(1),
@@ -62,11 +62,18 @@ const musicSheetEditor = function (container, onEdit) {
         return voices.every(voice => voice && voice.every(note => note && note.length > 0)) ? voices : undefined;
     }
 
-    const write = () => voices.map(voice => "[" + voice.map(note => {
+    const nameOf = (note) => LETTERS[(note.step % 7 + 7) % 7] + note.accidental + (Math.floor(note.step / 7) || "");
+
+    const write = (music = voices) => music.map(voice => "[" + voice.map(note => {
         const isPause = note.step === undefined;
-        const name = isPause ? "_" : LETTERS[note.step % 7] + note.accidental + (Math.floor(note.step / 7) || "");
+        const name = isPause ? "_" : nameOf(note);
         return name + "/" + +note.length.toFixed(3) + (note.volume === 1 || isPause ? "" : ":" + +note.volume.toFixed(2));
     }).join(" ") + "]").join("; ");
+
+    /**
+     * True if two texts are the same music.
+     */
+    publicAPIs.isSame = (a, b) => a === b || (!!read(a) && !!read(b) && write(read(a)) === write(read(b)));
 
     /**
      * Shows a text. It stays as it was if it cannot be read.
@@ -86,6 +93,7 @@ const musicSheetEditor = function (container, onEdit) {
             beforeTyping = undefined;
             isFirst = false;
         }
+        chooseBass();
         draw();
     }
 
@@ -123,16 +131,43 @@ const musicSheetEditor = function (container, onEdit) {
 
     const GAP = 8;             // between two lines
     const LEFT = 42;           // room for the clef
-    const BOTTOM_LINE = 4;     // step of the lowest line: e
+
+    /**
+     * Step of the lowest line of each staff. The first is a treble staff, with an e; the second a bass staff, with a g.
+     */
+    let bottomLines = [4, -8];
+
+    /**
+     * Lowest and highest step.
+     */
+    const LEAST = -14, MOST = 7 * 3 + 2;
+
+    /**
+     * Octaves written over the bass clef, with a small 8 or 15: a high voice is easier to read, and sounds the same.
+     */
+    let bassOctaves = 0;
+
+    const chooseBass = () => {
+        const steps = (voices[1] || []).map(note => note.step).filter(step => step !== undefined);
+        // How far the notes are from the five lines
+        const distance = (octaves) => steps.reduce((sum, step) =>
+            sum + Math.max(0, -8 + 7 * octaves - step, step - 7 * octaves), 0);
+        bassOctaves = [0, 1, 2].reduce((best, octaves) => distance(octaves) < distance(best) ? octaves : best, 0);
+        bottomLines = [4, -8 + 7 * bassOctaves];
+    }
 
     /**
      * Pixels for a length of 1, and height of the lowest line of each staff.
      */
     let scale, lows = [], stavesHeight = 0;
 
-    const yOf = (voice, step) => lows[voice] - (step - BOTTOM_LINE) * GAP / 2;
+    const yOf = (voice, step) => lows[voice] - (step - bottomLines[voice]) * GAP / 2;
 
-    const CLEF = "M1.5 3.5C-3 3.5-3.5-4 1.5-4.5C7.5-5 9 4.5 2 7.5C-5.5 9.5-10.5 2-7-4.5C-3.5-11 5-14.5 4.5-24.5C4-30.5-.5-29.5-1.5-22C-2-12 3.5 6 3.5 14C3.5 20.5-4 20.5-4.5 15.5";
+    /**
+     * A sign of the font Noto Music (see index.html), which has its lines as far from each other as here.
+     */
+    const sign = (text, x = 0, y = 0, name = "") => `<text class="sign ${name}" x="${x}" y="${y}">${text}</text>`;
+
 
     /**
      * The drawing of a length: which note it is, and if there is a dot.
@@ -154,9 +189,10 @@ const musicSheetEditor = function (container, onEdit) {
                 8: `<path class="full" d="M-3 ${-GAP}h5v${GAP}h-5z"/>`,
                 4: `<path class="full" d="M-5 ${-GAP}h10v3.5h-10z"/>`,
                 2: `<path class="full" d="M-5 -3.5h10v3.5h-10z"/>`,
-                1: `<path d="M-2-10.5L3-4.5C-1-1.5 0 0 3.5 4C-1 2-3.5 4 .5 8.5"/>`
-            }[base] || `<circle class="full" cx="-2" cy="-4" r="1.6"/><path d="M-2.5-3.5C0-2.5 2-3 3.5-5.5L-.5 8"/>` +
-                (base === .25 ? `<circle class="full" cx="-4" cy="1" r="1.6"/><path d="M-4.5 1.5C-2 2.5 0 2 1.3 1"/>` : ""));
+                1: sign("\u{1D13D}", 0, 2 * GAP),
+                .5: sign("\u{1D13E}", 0, 2 * GAP),
+                .25: sign("\u{1D13F}", 0, 2 * GAP)
+            }[base]);
         }
 
         const head = `<ellipse class="${base > 1 ? "empty" : "full"}" rx="${base > 2 ? 5.4 : 4.7}" ry="3.3" transform="rotate(-20)"/>`;
@@ -174,8 +210,8 @@ const musicSheetEditor = function (container, onEdit) {
 
     const ACCIDENTALS = {
         "": "",
-        "#": `<path d="M-12.5-6V7M-9.5-7V6M-14.5-1.5L-7.5-3.5M-14.5 3.5L-7.5 1.5"/>`,
-        "&": `<path d="M-13-10.5V4.5C-9 2-8-.5-9.5-1.5S-12.5-1-13 .5"/>`
+        "#": sign("\u266F", -12, 0, "accidental"),
+        "&": sign("\u266D", -11.5, 0, "accidental")
     };
 
     const draw = () => {
@@ -190,12 +226,13 @@ const musicSheetEditor = function (container, onEdit) {
 
         // Room for the notes far from the lines
         let height = 0;
-        lows = shown.map(voice => {
+        lows = shown.map((voice, v) => {
+            const bottomLine = bottomLines[v];
             const steps = voice.map(note => note.step).filter(step => step !== undefined);
-            const top = Math.max(15, ...steps.map(step => step + (step < 8 ? 6 : 1)));
-            const bottom = Math.min(0, ...steps);
-            const low = height + (top - BOTTOM_LINE) * GAP / 2 + 6;
-            height = low + (BOTTOM_LINE - bottom) * GAP / 2 + 8;
+            const top = Math.max(bottomLine + 11, ...steps.map(step => step + (step < bottomLine + 4 ? 6 : 1)));
+            const bottom = Math.min(bottomLine - 4, ...steps.map(step => step - (step < bottomLine + 4 ? 0 : 6)));
+            const low = height + (top - bottomLine) * GAP / 2 + 6;
+            height = low + (bottomLine - bottom) * GAP / 2 + 8;
             return low;
         });
         // It never gets lower while it is used, or what is below would move
@@ -207,7 +244,10 @@ const musicSheetEditor = function (container, onEdit) {
             for (let line = 0; line < 5; line++) {
                 drawing += `<path class="line" d="M0 ${lows[v] - line * GAP}H${width}"/>`;
             }
-            drawing += `<path transform="translate(18 ${lows[v] - GAP})" d="${CLEF}"/>`;
+            drawing += sign(v === 0 ? "\u{1D11E}" : "\u{1D122}", 16, lows[v]);
+            if (v === 1 && bassOctaves) {
+                drawing += `<text x="16" y="${lows[v] - 4.5 * GAP}">${bassOctaves === 1 ? 8 : 15}</text>`;
+            }
 
             let time = 0;
             voice.forEach((note, i) => {
@@ -218,14 +258,14 @@ const musicSheetEditor = function (container, onEdit) {
 
                 // Short lines for the notes out of the staff
                 let more = "";
-                for (let step = BOTTOM_LINE - 2; !isPause && step >= note.step; step -= 2) more += `M${x - 8} ${yOf(v, step)}h16`;
-                for (let step = BOTTOM_LINE + 10; !isPause && step <= note.step; step += 2) more += `M${x - 8} ${yOf(v, step)}h16`;
+                for (let step = bottomLines[v] - 2; !isPause && step >= note.step; step -= 2) more += `M${x - 8} ${yOf(v, step)}h16`;
+                for (let step = bottomLines[v] + 10; !isPause && step <= note.step; step += 2) more += `M${x - 8} ${yOf(v, step)}h16`;
                 if (more) drawing += `<path class="line" d="${more}"/>`;
 
                 // The weaker, the lighter
                 const opacity = isPause ? 1 : constrain(.35 + .65 * note.volume, .35, 1);
                 drawing += `<g class="note${isSelected ? " selected" : ""}" data-time="${time}" data-length="${note.length}" opacity="${opacity}" transform="translate(${x} ${y})">`
-                    + drawShape(note.length, isPause, note.step < 8) + (isPause ? "" : ACCIDENTALS[note.accidental]) + "</g>";
+                    + drawShape(note.length, isPause, note.step < bottomLines[v] + 4) + (isPause ? "" : ACCIDENTALS[note.accidental]) + "</g>";
                 time += note.length;
             });
             drawing += `<path class="line" d="M${LEFT + time * scale + 4} ${lows[v]}v${-4 * GAP}"/>`;
@@ -296,6 +336,7 @@ const musicSheetEditor = function (container, onEdit) {
         const text = past.pop();
         voices = read(text);
         if (!getSelected()) selected = null;
+        chooseBass();
         draw();
         onEdit(text);
     }
@@ -311,7 +352,7 @@ const musicSheetEditor = function (container, onEdit) {
             next = length ? { length: +length, isDotted: shape.isDotted } : { length: shape.base, isDotted: !shape.isDotted };
             change(() => { if (note) note.length = next.length * (next.isDotted ? 1.5 : 1); });
         } else if (tool === "pause") {
-            change(() => { [note.step, note.accidental] = [note.step === undefined ? 8 : undefined, ""]; });
+            change(() => { [note.step, note.accidental] = [note.step === undefined ? bottomLines[selected.voice] + 4 : undefined, ""]; });
         } else if (tool === "#" || tool === "&") {
             change(() => { note.accidental = note.accidental === tool ? "" : tool; });
         } else if (tool === "delete") {
@@ -325,6 +366,7 @@ const musicSheetEditor = function (container, onEdit) {
                     if (!getSelected()) selected = null;
                 } else {
                     voices.push([{ step: undefined, accidental: "", length: 4, volume: 1 }]);
+                    chooseBass();
                 }
             });
         }
@@ -339,8 +381,6 @@ const musicSheetEditor = function (container, onEdit) {
     |   Notes with the pointer
     */
 
-    const MOST = 7 * 3 + 2;
-
     /**
      * Finds the note, or the place for a new one, under the pointer.
      */
@@ -348,7 +388,7 @@ const musicSheetEditor = function (container, onEdit) {
         const r = sheet.getBoundingClientRect();
         const x = e.clientX - r.left, y = e.clientY - r.top;
         const voice = lows.length > 1 && y > (lows[0] + lows[1] - 4 * GAP) / 2 ? 1 : 0;
-        const step = constrain(Math.round((lows[voice] - y) / (GAP / 2)) + BOTTOM_LINE, 0, MOST);
+        const step = constrain(Math.round((lows[voice] - y) / (GAP / 2)) + bottomLines[voice], LEAST, MOST);
 
         let time = 0;
         for (let index = 0; index < voices[voice].length; index++) {
@@ -382,6 +422,7 @@ const musicSheetEditor = function (container, onEdit) {
 
     staves.onpointermove = (e) => {
         if (!held) {
+            // The arrow is hidden: the new note, or the one under it, tells where it is
             if (e.pointerType === "mouse") showGhost(find(e));
             return;
         }
@@ -390,9 +431,9 @@ const musicSheetEditor = function (container, onEdit) {
         // Up and down: another note
         if (held.isNote && held.hasMoved && held.noteStep !== undefined) {
             const r = sheet.getBoundingClientRect();
-            const step = Math.round((lows[held.voice] - (e.clientY - r.top)) / (GAP / 2)) + BOTTOM_LINE;
+            const step = Math.round((lows[held.voice] - (e.clientY - r.top)) / (GAP / 2)) + bottomLines[held.voice];
             const note = getSelected();
-            const moved = constrain(held.noteStep + step - held.grabbed, 0, MOST);
+            const moved = constrain(held.noteStep + step - held.grabbed, LEAST, MOST);
             if (note && note.step !== moved) {
                 note.step = moved;
                 draw();
@@ -432,9 +473,11 @@ const musicSheetEditor = function (container, onEdit) {
      */
     const showGhost = (place) => {
         const ghost = staves.querySelector(".ghost");
-        if (!ghost) return;
+        const notes = [...staves.querySelectorAll(".note")];
+        const under = place?.isNote ? place.index + (place.voice ? voices[0].length : 0) : -1;
+        notes.forEach((note, i) => note.classList.toggle("under", i === under));
         ghost.innerHTML = !place || place.isNote ? "" :
-            `<g transform="translate(${place.x} ${yOf(place.voice, place.step)})">${drawShape(next.length * (next.isDotted ? 1.5 : 1), false, place.step < 8)}</g>`;
+            `<g transform="translate(${place.x} ${yOf(place.voice, place.step)})">${drawShape(next.length * (next.isDotted ? 1.5 : 1), false, place.step < bottomLines[place.voice] + 4)}</g>`;
     }
 
     container.onkeydown = (e) => {
@@ -453,7 +496,7 @@ const musicSheetEditor = function (container, onEdit) {
             selected = { voice, index: constrain(index, 0, voices[voice].length - 1) };
             draw();
         } else if (note && note.step !== undefined && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
-            change(() => { note.step = constrain(note.step + (e.key === "ArrowUp" ? 1 : -1), 0, MOST); });
+            change(() => { note.step = constrain(note.step + (e.key === "ArrowUp" ? 1 : -1), LEAST, MOST); });
         } else if (note && (e.key === "Delete" || e.key === "Backspace")) {
             remove();
         } else if (e.key === "Escape") {
