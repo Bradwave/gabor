@@ -16,15 +16,10 @@
     <script src="js/src/theme.js"></script>
 
     <link rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20,400,0,0&display=block" />
+        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20,600,1,0&display=block" />
 </head>
 
 <body>
-
-    <div id="view-buttons">
-        <button data-view="theme"></button>
-        <button data-view="full"></button>
-    </div>
 
     <!-- SPINNING LOADER -->
 
@@ -40,6 +35,8 @@
             <header>
                 <span class="label">sound analysis</span>
                 <button type="button" id="refresh-all" class="tool refresh" title="Again, with new noise" aria-label="Again, with new noise"><span class="material-symbols-outlined">refresh</span></button>
+                <button class="tool" data-view="theme"></button>
+                <button class="tool" data-view="full"></button>
             </header>
 
             <div class="plot-container">
@@ -69,55 +66,55 @@
                 </div>
 
                 <div class="row">
-                    <h2>signal</h2>
+                    <h2>signal<span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></h2>
                     <div>
                         <button type="button" id="signal-visibility" class="tool" title="Show the signal" aria-pressed="true"><span class="material-symbols-outlined eye">visibility</span>show</button>
                         <button type="button" id="amplitude-view" class="tool" title="Draw the signals as bars" aria-pressed="false"><span class="material-symbols-outlined">graphic_eq</span>bars</button>
-                        <label title="How long a note lasts">length<input id="time-scale" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="1" value="20"></label>
-                        <label title="Base frequency: higher moves every note up">pitch<input id="base-freq" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="0.1" value="1"></label>
-                        <label title="Volume of the notes">volume<input id="volume" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="0.1" value="1"></label>
-                        <label title="Random noise added to the signal">noise<input id="noise" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="0.05" value="0.1"></label>
-                        <label title="How sharply a note starts and ends">edges<input id="exp-power" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="1" value="6"></label>
-                        <label title="Sampled points: more is finer, and slower">points<input id="signal-num-points" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="100" value="1200"></label>
+                        <label title="How long a note lasts">length:<input id="time-scale" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="1" value="20"></label>
+                        <label title="Base frequency: higher moves every note up">pitch:<input id="base-freq" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="0.1" value="1"></label>
+                        <label title="Volume of the notes">volume:<input id="volume" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="0.1" value="1"></label>
+                        <label title="Random noise added to the signal">noise:<input id="noise" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="0.05" value="0.1"></label>
+                        <label title="How sharply a note starts and ends">edges:<input id="exp-power" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="1" value="6"></label>
+                        <label title="Sampled points: more is finer, and slower">points:<input id="signal-num-points" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="100" value="1200"></label>
                     </div>
                 </div>
                 <div class="row">
-                    <h2>window</h2>
+                    <h2>window<span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></h2>
                     <div>
-                        <button type="button" id="window-1-visibility" class="tool first-window" title="Show the window" aria-pressed="true"><span class="material-symbols-outlined eye">visibility</span>show</button>
+                        <button type="button" id="window-1-visibility" class="tool" title="Show the window" aria-pressed="true"><span class="material-symbols-outlined eye">visibility</span>show</button>
                         <button type="button" id="window-1" class="tool first-window" title="It follows the pointer on the first plot" aria-pressed="true"><span class="material-symbols-outlined">sync_alt</span>move</button>
-                        <label title="Standard deviation of the window">width<input id="sigma-1" class="input-box window" type="text" inputmode="decimal" maxlength="6" data-step="0.1" value="0.5"></label>
-                        <button type="button" id="second-window" class="tool second-window" title="Use a second window" aria-pressed="false"><span class="material-symbols-outlined">add</span>second</button>
+                        <label title="Standard deviation of the window">width:<input id="sigma-1" class="input-box window" type="text" inputmode="decimal" maxlength="6" data-step="0.1" value="0.5"></label>
+                        <button type="button" id="second-window" class="tool" title="Add a second window"><span class="material-symbols-outlined">add</span>second</button>
                         <span id="second-window-controls" hidden>
-                        <button type="button" id="window-2-visibility" class="tool second-window" title="Show the second window" aria-pressed="true"><span class="material-symbols-outlined eye">visibility</span>show</button>
+                        <button type="button" id="window-2-visibility" class="tool" title="Show the second window" aria-pressed="true"><span class="material-symbols-outlined eye">visibility</span>show</button>
                         <button type="button" id="window-2" class="tool second-window" title="It follows the pointer on the first plot" aria-pressed="false"><span class="material-symbols-outlined">sync_alt</span>move</button>
-                        <label title="Standard deviation of the second window">width<input id="sigma-2" class="input-box second window" type="text" inputmode="decimal" maxlength="6" data-step="0.1" value="2"></label>
+                        <label title="Standard deviation of the second window">width:<input id="sigma-2" class="input-box second window" type="text" inputmode="decimal" maxlength="6" data-step="0.1" value="2"></label>
                         </span>
-                        <button type="button" id="reset-window" class="tool" title="Back to the middle"><span class="material-symbols-outlined">align_horizontal_center</span>center</button>
+                        <button type="button" id="reset-window" class="tool" title="Back to the middle"><span class="material-symbols-outlined sideways">vertical_align_center</span>center</button>
                     </div>
                 </div>
                 <div class="row">
-                    <h2>gabor</h2>
+                    <h2>gabor<span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></h2>
                     <div>
-                        <label title="Points between two columns: less is finer, and slower">time step<input id="t-rate" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="1" value="5"></label>
-                        <label title="Points between two rows: less is finer, and slower">freq. step<input id="f-rate" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="1" value="15"></label>
-                        <label title="Room left around the notes">zoom<input id="zoom" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="0.05" value="0.05"></label>
+                        <label title="Points between two columns: less is finer, and slower">time step:<input id="t-rate" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="1" value="5"></label>
+                        <label title="Points between two rows: less is finer, and slower">freq. step:<input id="f-rate" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="1" value="15"></label>
+                        <label title="Room left around the notes">zoom:<input id="zoom" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="0.05" value="0.05"></label>
                     </div>
                 </div>
                 <div class="row">
-                    <h2>fourier</h2>
+                    <h2>fourier<span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></h2>
                     <div>
-                        <button type="button" id="fourier-visibility" class="tool first-window" title="The Fourier transform, over the spectrogram" aria-pressed="false"><span class="material-symbols-outlined eye">visibility_off</span>show</button>
-                        <button type="button" id="fourier-movable" class="tool first-window" title="Press on the spectrogram to place it" aria-pressed="false" disabled><span class="material-symbols-outlined">sync_alt</span>move</button>
-                        <label title="Higher shows the strong frequencies only">contrast<input id="fourier-power" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="1" value="4"></label>
-                        <label title="How far it reaches, from 0 to 1">size<input id="fourier-scale" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="0.05" value="0.1"></label>
+                        <button type="button" id="fourier-visibility" class="tool" title="The Fourier transform, over the spectrogram" aria-pressed="false"><span class="material-symbols-outlined eye">visibility_off</span>show</button>
+                        <button type="button" id="fourier-movable" class="tool" title="Press on the spectrogram to place it" aria-pressed="false" disabled><span class="material-symbols-outlined">sync_alt</span>move</button>
+                        <label title="Higher shows the strong frequencies only">contrast:<input id="fourier-power" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="1" value="4"></label>
+                        <label title="How far it reaches, from 0 to 1">size:<input id="fourier-scale" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="0.05" value="0.1"></label>
                         <button type="button" id="reset-fourier" class="tool" title="Back to the left"><span class="material-symbols-outlined">first_page</span>reset</button>
                     </div>
                 </div>
                 <div class="row">
-                    <h2>synthesis</h2>
+                    <h2>synth<span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></h2>
                     <div>
-                        <label title="What is weaker than this is taken away, from 0 to 1">denoise<input id="denoise" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="0.05" value="0.1"></label>
+                        <label title="What is weaker than this is taken away, from 0 to 1">denoise:<input id="denoise" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="0.05" value="0.1"></label>
                         <button type="button" id="processed" class="tool" title="Show and use the filtered spectrogram" aria-pressed="false"><span class="material-symbols-outlined">filter_alt</span>filter</button>
                         <button type="button" id="edit" class="tool" title="Select a part of the spectrogram" aria-pressed="false"><span class="material-symbols-outlined">select</span>select</button>
                         <button type="button" id="cut" class="tool" title="Take the selected part away" disabled><span class="material-symbols-outlined">content_cut</span>cut</button>

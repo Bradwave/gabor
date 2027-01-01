@@ -586,7 +586,8 @@ const plotsManager = new function () {
         // Window
         sigma1 = getInputNumber(plotInputs, 'sigma-1');
         sigma2 = getInputNumber(plotInputs, 'sigma-2');
-        press(secondWindowButton, useTwoWindows);
+        secondWindowButton.title = useTwoWindows ? "Remove the second window" : "Add a second window";
+        secondWindowButton.querySelector("span").textContent = useTwoWindows ? "remove" : "add";
         secondWindowControls.hidden = !useTwoWindows;
 
         // Gabor
