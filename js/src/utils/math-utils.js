@@ -192,6 +192,15 @@ let gaussianWindow = function (sigma, options = []) {
 let musicSignal = function (inputTracks, options = []) {
 
     /**
+     * Random numbers from -1 to 1, one for each point and track. They stay the same until "renewNoise".
+     */
+    const noiseAt = (track, i) => {
+        const numbers = musicSignal.noise[track] = musicSignal.noise[track] || [];
+        if (numbers[i] === undefined) numbers[i] = 2 * Math.random() - 1;
+        return numbers[i];
+    }
+
+    /**
      * Public methods.
      */
     let publicAPIs = {};
@@ -272,7 +281,7 @@ let musicSignal = function (inputTracks, options = []) {
 
         tracks.forEach(track => {
             track.forEach(note => {
-                freq = noteToFreq(note.note, toDefaultIfUndefined(note.oct, 0));
+                const freq = noteToFreq(note.note, toDefaultIfUndefined(note.oct, 0));
                 minFreq = freq < minFreq ? freq : minFreq;
                 maxFreq = freq > maxFreq ? freq : maxFreq;
             });
@@ -322,42 +331,35 @@ let musicSignal = function (inputTracks, options = []) {
     const sample = (N) => {
         let sampledSignal = [];
         for (let i = 0; i < N; i++) {
-            sampledSignal[i] = publicAPIs.valueAt(i / N);
+            sampledSignal[i] = publicAPIs.valueAt(i / N, i);
         }
         return sampledSignal;
     }
 
     /**
-     * Get value of the music signal f(x) for x ∈ [0, 1].
+     * Get value of the music signal f(x) for x ∈ [0, 1]. Index i is the one of the sampled point.
      */
-    publicAPIs.valueAt = (x) => {
+    publicAPIs.valueAt = (x, i) => {
         let time = x * duration;
 
         if (time > 0 || time < duration) {
             let fx = 0;
-            let freq = 0;
 
             tracks.forEach((track, j) => {
                 if (time < tracksLength[j]) {
-                    let i = 0;
+                    let k = 0;
                     let dt = 0;
 
-                    while (dt + track[i].d < time && i + 1 < track.length) {
-                        dt += track[i].d;
-                        i++;
+                    while (dt + track[k].d < time && k + 1 < track.length) {
+                        dt += track[k].d;
+                        k++;
                     };
 
-                    freq = noteToFreq(track[i].note, toDefaultIfUndefined(track[i].oct, 0));
+                    const freq = noteToFreq(track[k].note, toDefaultIfUndefined(track[k].oct, 0));
 
-                    let expCoefficient = (time - dt < track[i].d / 2) ?
-                        Math.exp(-Math.PI * 2
-                            * Math.pow((time - dt) / track[i].d - 1 / 2, 2 * expPower)) :
-                        Math.exp(- Math.PI
-                            * Math.pow(2 * ((time - dt) / track[i].d - 1 / 2), 2 * expPower));
-
-                    fx += expCoefficient * track[i].vol // Amplitude
+                    fx += publicAPIs.edgesAt((time - dt) / track[k].d) * track[k].vol // Amplitude
                         * (Math.sin(2 * Math.PI * freq * time)) // Frequency
-                        + (- noiseFactor + 2 * noiseFactor * Math.random()); // Noise
+                        + noiseFactor * noiseAt(j, i); // Noise
                 }
             });
             return fx;
@@ -365,6 +367,22 @@ let musicSignal = function (inputTracks, options = []) {
             return 0;
         }
     }
+
+    /**
+     * How a note starts and ends.
+     * @param {Number} x Position in the note, from 0 to 1.
+     * @returns The amplitude, from 0 to 1.
+     */
+    publicAPIs.edgesAt = (x) => (x < 1 / 2) ?
+        Math.exp(-Math.PI * 2 * Math.pow(x - 1 / 2, 2 * expPower)) :
+        Math.exp(- Math.PI * Math.pow(2 * (x - 1 / 2), 2 * expPower));
+
+    /**
+     * Get the notes, and the noise factor: the player needs them.
+     */
+    publicAPIs.getTracks = () => tracks;
+    publicAPIs.getNoiseFactor = () => noiseFactor;
+    publicAPIs.getFrequency = (note) => noteToFreq(note.note, toDefaultIfUndefined(note.oct, 0));
 
     /**
      * Get the frequency of a note, according to the base frequency.
@@ -402,6 +420,13 @@ let musicSignal = function (inputTracks, options = []) {
     // Returns public methods
     return publicAPIs;
 }
+
+/**
+ * Numbers for the noise, for each track.
+ */
+musicSignal.noise = [];
+
+musicSignal.renewNoise = () => musicSignal.noise = [];
 
 /**
  * Gabor transform structure.
@@ -443,19 +468,29 @@ let transformManager = function (inputSignal, inputWindowFunction, options = [])
     let sampledWindow1 = [];
 
     /**
-     * Sampled coefficient of the Gabor transform.
+     * Sampled points of the second window.
      */
-    let sampledCoefficient = []
+    let sampledWindow2 = [];
 
     /**
-     * Sampled and scaled spectrogram.
+     * Columns (time) and rows (frequency) of the spectrogram. All the arrays below have one row after the other.
      */
-    let sampledSpectrum1 = [];
+    let columns, rows;
 
     /**
-    * Sampled and scaled spectrogram for the second window.
-    */
-    let sampledSpectrum2 = [];
+     * Coefficients e^(-2 * PI * t * omega) of the transform: numPoints for every row.
+     */
+    let cos, sin;
+
+    /**
+     * Gabor transform: with the first window, or with the product of the two. It changes with the cuts.
+     */
+    let re, im;
+
+    /**
+     * Absolute value of the transform, before any cut.
+     */
+    let wholeSpectrum;
 
     /**
      * Duration of the signal.
@@ -566,10 +601,18 @@ let transformManager = function (inputSignal, inputWindowFunction, options = [])
     }
 
     /**
+     * Sets what is filtered: the values under this one, from 0 to 1.
+     */
+    publicAPIs.setDenoiseFactor = (inputDenoiseFactor) => {
+        denoiseFactor = inputDenoiseFactor;
+    }
+
+    /**
      * Sets the two windows transform status.
      * @param {Boolean} inputUseTwoWindows True if two windows are used, false otherwise.
      */
     publicAPIs.setUseTwoWindows = (inputUseTwoWindows) => {
+        if (useTwoWindows === inputUseTwoWindows) return;
         useTwoWindows = inputUseTwoWindows;
         publicAPIs.updateSpectrogram();
     }
@@ -622,151 +665,241 @@ let transformManager = function (inputSignal, inputWindowFunction, options = [])
     }
 
     /**
+     * Lowest frequency of the spectrogram: a little under the lowest note, and never negative.
+     */
+    const lowest = () => Math.max(0, range.min - Math.max(padding, .09 * (range.max + padding)));
+
+    /**
+     * Height of a frequency in the spectrogram, from 0 to 1.
+     */
+    publicAPIs.heightOf = (frequency) => (frequency - lowest()) / (range.max + padding);
+
+    /**
      * Updates the pre-computed coefficients.
-     * @param {Number} inputFreqRate Frequency rate.
      */
     publicAPIs.updateCoefficients = () => {
-        for (let i = 0; i < numPoints; i++) {
-            sampledCoefficient[i] = [];
-            for (let j = 0; j < numPoints; j += freqRate) {
-                // const phi = - 2 * Math.PI * (i / numPoints * signalDuration)
-                //     * (range.min - padding + (j / numPoints) * (rangeDiff + padding * 2));
-                const phi = - 2 * Math.PI * (i / numPoints * signalDuration)
-                    * (range.min - padding + j / numPoints * (range.max + padding));
-                sampledCoefficient[i][j / freqRate] = new ComplexNumber(Math.cos(phi), Math.sin(phi));
-            }
-        }
-    }
+        columns = Math.ceil(numPoints / timeRate);
+        rows = Math.ceil(numPoints / freqRate);
+        cos = new Float64Array(rows * numPoints);
+        sin = new Float64Array(rows * numPoints);
 
-    publicAPIs.updateSpectrogram = () => {
-        for (let i = 0; i < numPoints; i += timeRate) {
-            sampledSpectrum1[i / timeRate] = [];
-            sampledSpectrum2[i / timeRate] = [];
-            for (let j = 0; j < numPoints; j += freqRate) {
-                let sampledGabor = publicAPIs.gaborAt(i, j / freqRate);
-                sampledSpectrum1[i / timeRate][j / freqRate] = sampledGabor.vgf1;
-                if (useTwoWindows) sampledSpectrum2[i / timeRate][j / freqRate] =
-                    sampledGabor.vgf1.multiply(sampledGabor.vgf2.conj());
+        for (let row = 0; row < rows; row++) {
+            const omega = lowest() + row * freqRate / numPoints * (range.max + padding);
+            for (let t = 0; t < numPoints; t++) {
+                const phi = - 2 * Math.PI * (t / numPoints * signalDuration) * omega;
+                cos[row * numPoints + t] = Math.cos(phi);
+                sin[row * numPoints + t] = Math.sin(phi);
             }
         }
     }
 
     /**
-     * Compute the Gabor transform Vgf(x, omega) for the signal f and the window g at (x, omega).
-     * @param {*} x Time coordinate x in Vgf(x, omega).
-     * @param {*} omega Frequency coordinate omega in Vgf(x, omega).
-     * @returns Vgf(x, omega).
+     * Points between the center of a window and where it is 0.
      */
-    publicAPIs.gaborAt = (x, omega) => {
-        let vgf1 = new ComplexNumber(0, 0);
-        let vgf2 = new ComplexNumber(0, 0);
-
-        for (let t = 0; t < numPoints; t++) {
-            // Coefficient e^(-2 * PI * t * omega)
-            const c = sampledCoefficient[t][omega];
-            // f(t)
-            const f = sampledSignal[t];
-            // g(t - x)
-            const g1 = sampledWindow1[numPoints + t - x];
-            // g2(t - x)
-            const g2 = sampledWindow2[numPoints + t - x];
-
-            // Integral of coefficient * f * g * dt
-            vgf1.add(c.scale(f * g1));
-            // Integral of coefficient * f * g * dt
-            if (useTwoWindows) vgf2.add(c.scale(f * g2));
+    const radii = new Map();
+    const radiusOf = (sampledWindow) => {
+        if (!radii.has(sampledWindow)) {
+            let radius = 1;
+            while (radius < numPoints && sampledWindow[numPoints + radius] > 1e-7) radius++;
+            radii.set(sampledWindow, radius);
         }
-
-        return {
-            vgf1: vgf1.divide(1 / dt),
-            vgf2: useTwoWindows ? vgf2.divide(1 / dt) : [vgf2]
-        };
+        return radii.get(sampledWindow);
     }
 
-    publicAPIs.fourierAt = (omega) => {
+    /**
+     * Computes the Gabor transform Vgf(x, omega) for the signal f and a window g.
+     * @param {*} sampledWindow Sampled window.
+     * @returns Real and imaginary part.
+     */
+    const gaborWith = (sampledWindow) => {
+        const re = new Float64Array(columns * rows), im = new Float64Array(columns * rows);
+        const fRe = new Float64Array(numPoints), fIm = new Float64Array(numPoints);
+
+        const radius = radiusOf(sampledWindow);
+
+        for (let row = 0; row < rows; row++) {
+            for (let t = 0; t < numPoints; t++) {
+                fRe[t] = sampledSignal[t] * cos[row * numPoints + t];
+                fIm[t] = sampledSignal[t] * sin[row * numPoints + t];
+            }
+
+            for (let column = 0; column < columns; column++) {
+                const x = column * timeRate;
+                const to = Math.min(numPoints, x + radius);
+                let sumRe = 0, sumIm = 0;
+
+                // Integral of coefficient * f(t) * g(t - x) * dt
+                for (let t = Math.max(0, x - radius); t < to; t++) {
+                    const g = sampledWindow[numPoints + t - x];
+                    sumRe += fRe[t] * g;
+                    sumIm += fIm[t] * g;
+                }
+                re[row * columns + column] = sumRe * dt;
+                im[row * columns + column] = sumIm * dt;
+            }
+        }
+
+        return [re, im];
+    }
+
+    /**
+     * Computes a part of the spectrogram, with as many cells as the whole one: closer, there is more to see.
+     * @param {*} time Part of the time { from, to }, from 0 to 1.
+     * @param {*} frequency Part of the frequencies { from, to }, from 0 to 1.
+     * @returns Values from 0 to 1, one row after the other.
+     */
+    publicAPIs.getPart = (time, frequency) => {
+        const size = time.to - time.from;
+        const partColumns = Math.min(columns, Math.ceil(size * numPoints));
+        const values = new Float64Array(partColumns * rows);
+        const fRe = new Float64Array(numPoints), fIm = new Float64Array(numPoints);
+
+        const absoluteAt = (sampledWindow, x) => {
+            let sumRe = 0, sumIm = 0;
+            const radius = radiusOf(sampledWindow);
+            const to = Math.min(numPoints, x + radius);
+            for (let t = Math.max(0, x - radius); t < to; t++) {
+                const g = sampledWindow[numPoints + t - x];
+                sumRe += fRe[t] * g;
+                sumIm += fIm[t] * g;
+            }
+            return Math.hypot(sumRe, sumIm) * dt;
+        }
+
+        for (let row = 0; row < rows; row++) {
+            const height = frequency.from + row * freqRate / numPoints * (frequency.to - frequency.from);
+            const omega = lowest() + height * (range.max + padding);
+            for (let t = 0; t < numPoints; t++) {
+                const phi = - 2 * Math.PI * (t / numPoints * signalDuration) * omega;
+                fRe[t] = sampledSignal[t] * Math.cos(phi);
+                fIm[t] = sampledSignal[t] * Math.sin(phi);
+            }
+
+            const wholeRow = Math.min(rows - 1, Math.floor(height * numPoints / freqRate));
+            for (let column = 0; column < partColumns; column++) {
+                const x = Math.min(numPoints - 1, Math.round((time.from + column / partColumns * size) * numPoints));
+                const k = wholeRow * columns + Math.floor(x / timeRate);
+                // It was cut
+                if (re[k] === 0 && im[k] === 0) continue;
+
+                let value = absoluteAt(sampledWindow1, x);
+                if (useTwoWindows) value *= absoluteAt(sampledWindow2, x);
+                value = Math.min(1, value / maxSpectrum);
+                values[row * partColumns + column] = isProcessed && value < denoiseFactor ? 0 : value;
+            }
+        }
+
+        return { columns: partColumns, rows: rows, values: values };
+    }
+
+    publicAPIs.updateSpectrogram = () => {
+        [re, im] = gaborWith(sampledWindow1);
+
+        // The product with the conjugate of the other
+        if (useTwoWindows) {
+            const [re2, im2] = gaborWith(sampledWindow2);
+            for (let k = 0; k < re.length; k++) {
+                [re[k], im[k]] = [re[k] * re2[k] + im[k] * im2[k], im[k] * re2[k] - re[k] * im2[k]];
+            }
+        }
+
+        wholeSpectrum = absoluteValues();
+        maxSpectrum = findMax(wholeSpectrum);
+    }
+
+    const absoluteValues = () => re.map((a, k) => Math.sqrt(a * a + im[k] * im[k]));
+    const findMax = (values) => values.reduce((a, b) => Math.max(a, b), 0) || 1;
+
+    /**
+     * Fourier transform of the signal, at a row of the spectrogram.
+     */
+    publicAPIs.fourierAt = (row) => {
         let ft = new ComplexNumber(0, 0);
 
         for (let t = 0; t < numPoints; t++) {
-            // Coefficient e^(-2 * PI * t * omega)
-            const c = sampledCoefficient[t][omega];
-            // f(t)
-            const f = sampledSignal[t];
-
-            ft.add(c.scale(f));
+            ft.re += sampledSignal[t] * cos[row * numPoints + t];
+            ft.im += sampledSignal[t] * sin[row * numPoints + t];
         }
 
         return ft.divide(1 / dt);
     }
 
+    /**
+     * Get the spectrogram with values from 0 to 1, one row after the other.
+     */
     publicAPIs.getScaledSpectrogram = () => {
-        let spectrum = useTwoWindows ? sampledSpectrum2 : sampledSpectrum1;
+        const values = absoluteValues();
+        maxSpectrum = findMax(values);
 
-        let scaledSpectrogram = [];
-
-        spectrum.forEach((a, i) => {
-            scaledSpectrogram[i] = [];
-            a.forEach((b, j) => {
-                scaledSpectrogram[i][j] = b.abs();
-            });
-        });
-
-        var maxRow = scaledSpectrogram.map(row => {
-            return Math.max.apply(Math, row);
-        });
-        maxSpectrum = Math.max(...maxRow);
-
-        scaledSpectrogram.forEach((a, i) => {
-            a.forEach((b, j) => {
-                const c = b / maxSpectrum;
-                scaledSpectrogram[i][j] = isProcessed ?
-                    (c < denoiseFactor ? 0 : c) : c;
+        return {
+            columns: columns, rows: rows,
+            values: values.map(value => {
+                const c = value / maxSpectrum;
+                return isProcessed && c < denoiseFactor ? 0 : c;
             })
-        })
+        };
+    }
 
-        return scaledSpectrogram;
+    /**
+     * True if a cell is part of the signal made again: not cut, and not filtered.
+     */
+    const isKept = (k) => {
+        const value = Math.sqrt(re[k] * re[k] + im[k] * im[k]);
+        return value > 0 && !(isProcessed && value / maxSpectrum < denoiseFactor);
+    }
+
+    /**
+     * How much is left of a frequency after cuts and filter, column after column: from 0 to 1.
+     * @param {Number} frequency Frequency, nothing for all of them.
+     */
+    publicAPIs.getGains = (frequency) => {
+        const center = frequency === undefined ? 0 : Math.round(publicAPIs.heightOf(frequency) * numPoints / freqRate);
+        const from = frequency === undefined ? 0 : Math.max(0, center - 2);
+        const to = frequency === undefined ? rows - 1 : Math.min(rows - 1, center + 2);
+
+        return Float64Array.from({ length: columns }, (_, column) => {
+            let left = 0, whole = 0;
+            for (let row = from; row <= to; row++) {
+                const k = row * columns + column;
+                // Every row counts the same when they are all there: it is for the noise
+                const weight = frequency === undefined ? 1 : wholeSpectrum[k];
+                whole += weight;
+                if (isKept(k)) left += weight;
+            }
+            return whole > 0 ? left / whole : 1;
+        });
     }
 
     publicAPIs.synthesizeSignal = () => {
-        let synthesizedSignal = [];
+        const synthesizedSignal = new Array(numPoints).fill(0);
 
-        for (let t = 0; t < numPoints; t++) {
-            synthesizedSignal[t] = publicAPIs.inverseGaborAt(t).real();
+        for (let row = 0; row < rows; row++) {
+            for (let column = 0; column < columns; column++) {
+                const k = row * columns + column;
+                if (!isKept(k)) continue;
+
+                // Real part of the transform times e^(2 * PI * t * omega)
+                const to = Math.min(numPoints, (column + 1) * timeRate);
+                for (let t = column * timeRate; t < to; t++) {
+                    synthesizedSignal[t] += (re[k] * cos[row * numPoints + t] + im[k] * sin[row * numPoints + t])
+                        / (numPoints / freqRate);
+                }
+            }
         }
 
         return synthesizedSignal;
     }
 
-    publicAPIs.inverseGaborAt = (t) => {
-        let f = new ComplexNumber(0, 0);
-
-        for (let omega = 0; omega < numPoints; omega += freqRate) {
-            const c = sampledCoefficient[t][omega / freqRate].conj();
-
-            let spectrum = useTwoWindows ?
-                sampledSpectrum2[Math.floor(t / timeRate)][omega / freqRate] :
-                sampledSpectrum1[Math.floor(t / timeRate)][omega / freqRate];
-
-            spectrum = isProcessed ? ((spectrum.abs() / maxSpectrum < denoiseFactor) ?
-                new ComplexNumber(0, 0) : spectrum) : spectrum;
-
-            f.add(spectrum.multiply(c));
-        }
-
-        return f.divide(numPoints / freqRate);
-    }
-
+    /**
+     * Takes a part of the spectrogram away. Times and frequencies go from 0 to 1.
+     */
     publicAPIs.cutSpectrogram = (t1, t2, omega1, omega2) => {
-        console.log(t1 + ", " + t2 + "; " + omega1 + ", " + omega2)
+        const column = (t) => constrain(Math.round(t * numPoints / timeRate), 0, columns);
+        const row = (omega) => constrain(Math.round(omega * numPoints / freqRate), 0, rows);
 
-        for (let i = Math.round(t1 * numPoints);
-            i < Math.round(t2 * numPoints); i += timeRate) {
-            for (let j = Math.round(omega1 * numPoints);
-                j < Math.round(omega2 * numPoints); j += freqRate) {
-
-                sampledSpectrum1[Math.floor(i / timeRate)][Math.floor(j / freqRate)]
-                    = new ComplexNumber(0, 0);
-                sampledSpectrum2[Math.floor(i / timeRate)][Math.floor(j / freqRate)]
-                    = new ComplexNumber(0, 0);
+        for (let i = column(t1); i < column(t2); i++) {
+            for (let j = row(omega1); j < row(omega2); j++) {
+                re[j * columns + i] = im[j * columns + i] = 0;
             }
         }
     }

@@ -339,6 +339,7 @@ const plotsManager = new function () {
         );
 
         // Gabor transform plot
+        plots.get('gabor')?.leave();
         plots.set('gabor', new gaborPlot('gabor', analysisController,
             {
                 useTwoWindows: useTwoWindows,
@@ -349,7 +350,18 @@ const plotsManager = new function () {
             }
         ));
 
-        // Fourier plot
+        drawFourier();
+
+        // Synthesis
+        plots.get('synthesis').update(analysisController.synthesizeSignal());
+
+        sizes = getSizes();
+    }
+
+    /**
+     * Fourier transform plot.
+     */
+    const drawFourier = () => {
         plots.set('fourier', new fourierPlot('fourier', analysisController,
             {
                 freqRate: fourierFreqRate,
@@ -360,13 +372,18 @@ const plotsManager = new function () {
                 position: fourierPosition,
             }
         ));
-
-        // Synthesis
-        plots.get('synthesis').update(analysisController.synthesizeSignal());
     }
 
     // On window resize
+    let sizes;
+    const getSizes = () => canvases.map(canvas => canvas.offsetWidth + "x" + canvas.offsetHeight).join() + window.devicePixelRatio;
+
     window.onresize = () => {
+        // On a phone the page changes its height while it scrolls, and the plots do not
+        if (getSizes() === sizes) return;
+        sizes = getSizes();
+        dpi = window.devicePixelRatio;
+
         plots.forEach(plot => {
             // Clear the canvas
             plot.clearPlot();
@@ -389,6 +406,7 @@ const plotsManager = new function () {
 
     // On theme change
     window.addEventListener("themechange", () => {
+        plots.get('gabor')?.renew();
         plots.forEach(plot => plot.drawPlot());
     });
 
@@ -437,6 +455,71 @@ const plotsManager = new function () {
     }
 
     /*_______________________________________
+    |   Zoom
+    */
+
+    const wholeViewButton = document.getElementById("whole-view");
+
+    let drawing;
+
+    plotView.onchange = () => {
+        wholeViewButton.disabled = plotView.isWhole("time") && plotView.isWhole("frequency");
+        document.body.classList.toggle("zoomed", !wholeViewButton.disabled);
+        document.body.classList.toggle("zoomed-frequency", !plotView.isWhole("frequency"));
+        cancelAnimationFrame(drawing);
+        drawing = requestAnimationFrame(() => {
+            plots.forEach(plot => plot.drawPlot());
+            placePlayheads();
+        });
+    }
+
+    wholeViewButton.onclick = () => plotView.reset();
+
+    plotView.addGestures(canvases[0], ["time"], () => !movableWindows[0] && !movableWindows[1]);
+    plotView.addGestures(canvases[1], ["time", "frequency"], () => !isEditable.current);
+    plotView.addGestures(canvases[2], ["time", "frequency"], () => !fourierMovable);
+    plotView.addGestures(canvases[3], ["time"], () => true);
+
+    /*_______________________________________
+    |   Player
+    */
+
+    const playButtons = [...document.querySelectorAll("[data-play]")];
+    const playheads = [...document.querySelectorAll(".playhead")];
+
+    /**
+     * Position of the music, from 0 to 1. Nothing if it is not playing.
+     */
+    let playingPosition;
+
+    const placePlayheads = () => {
+        const x = playingPosition === undefined ? -1 : plotView.toPlot("time", playingPosition);
+        playheads.forEach(playhead => {
+            playhead.hidden = x < 0 || x > 1;
+            playhead.style.left = x * 100 + "%";
+        });
+    }
+    placePlayheads();
+
+    player.onmove = (position) => {
+        playingPosition = position;
+        placePlayheads();
+        sheet.follow(position);
+    }
+
+    player.onchange = (name) => {
+        playButtons.forEach(button => {
+            const isPlaying = button.dataset.play === name;
+            setIcon(button, isPlaying ? "stop" : "play");
+            button.title = isPlaying ? "Stop" : "Play";
+            button.setAttribute("aria-label", button.title);
+            button.classList.toggle("playing", isPlaying);
+        });
+    }
+
+    playButtons.forEach(button => button.onclick = () => player.toggle(button.dataset.play, analysisController));
+
+    /*_______________________________________
     |   Inputs for the plots
     */
 
@@ -460,6 +543,15 @@ const plotsManager = new function () {
     document.fonts.ready.then(fitTextarea);
     window.addEventListener("resize", fitTextarea);
 
+    // The same notes on the staves
+    const sheet = musicSheetEditor(document.getElementById("sheet"), (text) => {
+        textarea.value = musicSheet = text;
+        fitTextarea();
+        changePlot();
+    });
+    sheet.setText(textarea.value);
+    textarea.addEventListener("input", () => sheet.setText(textarea.value, true));
+
     // Examples: what was typed to have them still works
     const firstSheet = textarea.value;
     const firstValues = {};
@@ -472,6 +564,7 @@ const plotsManager = new function () {
             useTwoWindows = false;
         }
         textarea.value = sheet == "chord" ? firstSheet : sheet;
+        plotView.reset();
         textarea.onchange();
         fitTextarea();
     }
@@ -512,6 +605,7 @@ const plotsManager = new function () {
             textarea.style.height = textarea.scrollHeight + "px";
         }
 
+        sheet.setText(musicSheet);
         changePlot();
     }
 
@@ -549,7 +643,7 @@ const plotsManager = new function () {
             input.value = parseFloat(input.value.replace(",", "."));
             if (input.value == used) return;
             used = input.value;
-            changePlot();
+            change(id);
         }
 
         input.onchange = use;
@@ -570,6 +664,51 @@ const plotsManager = new function () {
             }
         }
     });
+
+    /**
+     * Sliders: each one moves with its box. With "data-log" they give the same room to small and large values.
+     */
+    const sliders = [...document.querySelectorAll(".slider")].map(slider => {
+        const box = plotInputs.get(slider.dataset.for);
+        const isLog = slider.dataset.log !== undefined;
+        const min = +slider.min, max = +slider.max, step = +slider.step;
+        if (isLog) [slider.min, slider.max, slider.step] = [0, 1, .001];
+
+        const place = () => {
+            const value = constrain(+box.value, min, max);
+            slider.value = isLog ? Math.log(value / min) / Math.log(max / min) : value;
+            slider.style.setProperty("--at", (slider.value - slider.min) / (slider.max - slider.min));
+        }
+
+        slider.oninput = () => {
+            const value = isLog ? min * Math.pow(max / min, slider.value) : +slider.value;
+            box.value = +(Math.round(value / step) * step).toFixed(3);
+            place();
+            change(box.id);
+        }
+
+        return { place };
+    });
+
+    /**
+     * Uses a new value.
+     */
+    const change = (id) => {
+        if (id === "denoise") {
+            // Only the filter changes: what was cut stays
+            player.stop();
+            updateInputBoxes();
+            analysisController.setDenoiseFactor(denoiseFactor);
+            toggleProcessed(true);
+            useProcessed();
+        } else if (id === "fourier-power" || id === "fourier-scale") {
+            updateInputBoxes();
+            if (!fourierVisible.current) fourierVisibilityButton.onclick();
+            drawFourier();
+        } else {
+            changePlot();
+        }
+    }
 
     /**
      * Updates the input boxes and the respective variables.
@@ -602,17 +741,31 @@ const plotsManager = new function () {
 
         // Processing and synthesis
         denoiseFactor = constrain(getInputNumber(plotInputs, 'denoise'), 0, 1);
+
+        sliders.forEach(slider => slider.place());
     }
 
     /**
-     * Update plot when input boxes change.
+     * Time taken by the last update, in milliseconds, and the wait for the next one.
+     */
+    let lastTime = 0;
+    let waitingChange;
+
+    /**
+     * Update plot when input boxes change: at once, or after the loader when it takes long.
      */
     function changePlot() {
-        setLoadingStyle(true, 0.15);
-        setTimeout(function () {
+        player.stop();
+        clearTimeout(waitingChange);
+        const isSlow = lastTime > 100;
+        if (isSlow) setLoadingStyle(true, 0.15);
+
+        waitingChange = setTimeout(() => {
+            const start = performance.now();
             publicAPIs.update();
-            setLoadingStyle(false);
-        }, 50);
+            lastTime = performance.now() - start;
+            if (isSlow) setLoadingStyle(false);
+        }, isSlow ? 150 : 0);
     }
 
     /**
@@ -722,14 +875,18 @@ const plotsManager = new function () {
     }
 
     processedButton.onclick = () => {
-        toggleProcessed(showProcessed ? false : true);
+        player.stop();
+        toggleProcessed(!showProcessed);
+        setTimeout(useProcessed, 50);
+    }
 
-        setTimeout(function () {
-            plots.get('gabor').setProcessedVisibility(showProcessed);
-            plots.get('synthesis').update(analysisController.synthesizeSignal());
-            plots.get('gabor').drawPlot();
-            plots.get('synthesis').drawPlot();
-        }, 50);
+    /**
+     * Draws the spectrogram, and the signal made from it, with or without the filter.
+     */
+    const useProcessed = () => {
+        plots.get('gabor').setProcessedVisibility(showProcessed);
+        plots.get('gabor').drawPlot();
+        plots.get('synthesis').update(analysisController.synthesizeSignal());
     }
 
     /**
@@ -760,6 +917,7 @@ const plotsManager = new function () {
 
     cutButton.onclick = () => {
         if (isEditable.current) {
+            player.stop();
             setTimeout(function () {
                 plots.get('gabor').cutArea();
                 plots.get('gabor').drawPlot();
@@ -809,6 +967,7 @@ const plotsManager = new function () {
     }
 
     refreshButton.onclick = () => {
+        musicSignal.renewNoise();
         changePlot();
     }
 

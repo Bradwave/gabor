@@ -80,15 +80,6 @@ let gaborPlot = function (idNumber, inputGaborTransform, options = []) {
      */
     let selectionArea;
 
-    let selecting = false;
-
-    let selected = false;
-
-    let x1 = 0;
-    let x2 = 0;
-    let y1 = 0;
-    let y2 = 0;
-
     /**
      * Updates the plot.
      * @param {*} inputSignal Signal function f(x).
@@ -112,8 +103,6 @@ let gaborPlot = function (idNumber, inputGaborTransform, options = []) {
 
         isEditable = toDefaultIfUndefined(options.isEditable, false);
         selectionArea = options.selectionArea;
-
-        scaledSpectrogram = gaborTransform.getScaledSpectrogram();
     }
 
     // Creates the plot
@@ -125,7 +114,7 @@ let gaborPlot = function (idNumber, inputGaborTransform, options = []) {
      */
     publicAPIs.setProcessedVisibility = (showProcessed) => {
         gaborTransform.setProcessedSynthesis(showProcessed);
-        scaledSpectrogram = gaborTransform.getScaledSpectrogram();
+        publicAPIs.renew();
     }
 
     publicAPIs.setEditable = (isSpectrogramEditable) => {
@@ -152,111 +141,173 @@ let gaborPlot = function (idNumber, inputGaborTransform, options = []) {
         cellHeight = height / numPoints;
     }
 
+    /*_______________________________________
+    |   Selection
+    */
+
     /**
-     * Position within the element, never outside of it.
+     * Selected part: two times and two frequencies, from 0 to 1. It stays on the same notes with any zoom.
+     */
+    let selection = null;
+
+    /**
+     * True while it is being drawn.
+     */
+    let isSelecting = false;
+
+    /**
+     * Time and frequency of a position, never outside of the plot.
      */
     const positionOf = (e) => {
         const rect = plot.getCanvas().getBoundingClientRect();
-        return [constrain(e.clientX - rect.left, 0, rect.width), constrain(e.clientY - rect.top, 0, rect.height)];
+        return [
+            plotView.fromPlot("time", constrain((e.clientX - rect.left) / rect.width, 0, 1)),
+            plotView.fromPlot("frequency", constrain(1 - (e.clientY - rect.top) / rect.height, 0, 1))
+        ];
     }
 
-    const showSelection = (visible) => {
-        selectionArea.style.opacity = visible ? 1 : 0;
-        selectionArea.style.visibility = visible ? "visible" : "hidden";
+    /**
+     * Places the rectangle on the plot, or hides it.
+     */
+    const showSelection = () => {
+        const isVisible = selection !== null && (!isSelecting || selection.hasMoved);
+        selectionArea.style.opacity = isVisible ? 1 : 0;
+        selectionArea.style.visibility = isVisible ? "visible" : "hidden";
+        if (!isVisible) return;
+
+        const inside = (axis, a, b) => [Math.min(a, b), Math.max(a, b)].map(v => constrain(plotView.toPlot(axis, v), 0, 1));
+        const [left, right] = inside("time", ...selection.times);
+        const [bottom, top] = inside("frequency", ...selection.frequencies);
+        selectionArea.style.left = left * 100 + "%";
+        selectionArea.style.width = (right - left) * 100 + "%";
+        selectionArea.style.top = (1 - top) * 100 + "%";
+        selectionArea.style.height = (top - bottom) * 100 + "%";
+    }
+
+    const select = (newSelection) => {
+        selection = newSelection;
+        showSelection();
+        plotsManager.setCuttable(selection !== null && !isSelecting);
     }
 
     // With the mouse, a finger or a pen
     plot.getCanvas().onpointerdown = (e) => {
-        if (isEditable) {
-            selecting = true;
-            selected = false;
-            plot.getCanvas().setPointerCapture(e.pointerId);
+        if (!isEditable) return;
+        // Two fingers are for the zoom
+        isSelecting = !plotView.isPinching();
+        if (!isSelecting) return select(null);
 
-            [x1, y1] = [x2, y2] = positionOf(e);
-
-            selectionArea.style.width = '0px';
-            selectionArea.style.height = '0px';
-            showSelection(false);
-        }
+        plot.getCanvas().setPointerCapture(e.pointerId);
+        const [time, frequency] = positionOf(e);
+        select({ times: [time, time], frequencies: [frequency, frequency], start: [e.clientX, e.clientY], hasMoved: false });
     }
 
     plot.getCanvas().onpointermove = (e) => {
-        if (isEditable && selecting) {
-            [x2, y2] = positionOf(e);
-
-            selectionArea.style.left = Math.min(x1, x2) + 'px';
-            selectionArea.style.top = Math.min(y1, y2) + 'px';
-            selectionArea.style.width = Math.abs(x2 - x1) + 'px';
-            selectionArea.style.height = Math.abs(y2 - y1) + 'px';
-            showSelection(true);
-        }
+        if (!isSelecting) return;
+        const [time, frequency] = positionOf(e);
+        selection.times[1] = time;
+        selection.frequencies[1] = frequency;
+        if (Math.hypot(e.clientX - selection.start[0], e.clientY - selection.start[1]) > 3) selection.hasMoved = true;
+        showSelection();
     }
 
     plot.getCanvas().onpointerup = plot.getCanvas().onpointercancel = () => {
-        if (isEditable && selecting) {
-            // A press without moving takes the selection away
-            selected = !(isBetween(x2, x1 - 2, x1 + 2) && isBetween(y2, y1 - 2, y1 + 2));
-            selecting = false;
-            showSelection(selected);
-            plotsManager.setCuttable(selected);
-        }
+        if (!isSelecting) return;
+        isSelecting = false;
+        // A press without moving takes the selection away
+        select(selection.hasMoved ? selection : null);
     }
 
     // A new spectrogram starts with nothing selected
-    showSelection(false);
-    plotsManager.setCuttable(false);
+    select(null);
 
     publicAPIs.cutArea = () => {
-        if (selected) {
-            const t1 = dpi * (x1 < x2 ? x1 / width : x2 / width);
-            const t2 = dpi * (x2 > x1 ? x2 / width : x1 / width);
+        if (!selection) return;
+        const { times, frequencies } = selection;
+        gaborTransform.cutSpectrogram(Math.min(...times), Math.max(...times), Math.min(...frequencies), Math.max(...frequencies));
+        select(null);
+        publicAPIs.renew();
+    }
 
-            const omega1 = 1 - dpi * (y2 > y1 ? y2 / height : y1 / height);
-            const omega2 = 1 - dpi * (y1 < y2 ? y1 / height : y2 / height);
+    /*_______________________________________
+    |   Drawing
+    */
 
-            gaborTransform.cutSpectrogram(t1, t2, omega1, omega2);
-            selected = false;
-            showSelection(false);
-            plotsManager.setCuttable(false);
-            scaledSpectrogram = gaborTransform.getScaledSpectrogram();
+    /**
+     * Small picture with one point for each cell: of the whole spectrogram, and of the part that is shown.
+     */
+    const wholePicture = document.createElement("canvas"), partPicture = document.createElement("canvas");
+
+    /**
+     * Part of the last detailed picture, and the wait before a new one.
+     */
+    let detailed = null;
+    let waiting;
+
+    const paint = (picture, { columns, rows, values }) => {
+        picture.width = columns;
+        picture.height = rows;
+        const pictureCtx = picture.getContext("2d");
+        const image = pictureCtx.createImageData(columns, rows);
+
+        // From the background to the ink
+        const from = parseInt(themeColor("background").slice(1, 3), 16);
+        const to = parseInt(themeColor("primary").slice(1, 3), 16);
+
+        for (let k = 0; k < values.length; k++) {
+            const grey = from + values[k] * (to - from);
+            // The first row is the lowest
+            const at = 4 * ((rows - 1 - Math.floor(k / columns)) * columns + k % columns);
+            image.data[at] = image.data[at + 1] = image.data[at + 2] = grey;
+            image.data[at + 3] = 255;
         }
+        pictureCtx.putImageData(image, 0, 0);
+    }
+
+    /**
+     * After a change of the values, or of the colors.
+     */
+    publicAPIs.renew = () => {
+        scaledSpectrogram = gaborTransform.getScaledSpectrogram();
+        paint(wholePicture, scaledSpectrogram);
+        detailed = null;
     }
 
     /**
      * Draws the plot.
      */
     publicAPIs.drawPlot = () => {
-        // Clears the canvas
-        ctx.clearRect(0, 0, width, height);
+        clearTimeout(waiting);
+        publicAPIs.clearPlot();
+        showSelection();
 
-        // From the background to the ink
-        const from = parseInt(themeColor("background").slice(1, 3), 16);
-        const to = parseInt(themeColor("primary").slice(1, 3), 16);
+        const time = plotView.getPart("time"), frequency = plotView.getPart("frequency");
+        const isWhole = plotView.isWhole("time") && plotView.isWhole("frequency");
+        ctx.imageSmoothingEnabled = false;
 
-        for (let i = 0; i < numPoints; i += timeRate) {
-            for (let j = 0; j < numPoints; j += freqRate) {
-                let spectrogram = scaledSpectrogram[i / timeRate][j / freqRate];
-
-                // Position of the cell
-                const xPos = Math.round(i * cellWidth);
-                const yPos = height - Math.round(j * cellHeight)
-                // Grey value of the cell
-                // const alpha = - Math.pow(Math.exp(- spectrogram), 1 / 4) + 1;
-                const alpha = spectrogram;
-
-                // Draws the cell
-                ctx.beginPath();
-                const grey = from + alpha * (to - from);
-                ctx.fillStyle = "rgb(" + grey + ", " + grey + ", " + grey + ")";
-                ctx.rect(
-                    xPos, yPos,
-                    Math.round((i + timeRate) * cellWidth) - xPos,
-                    height - Math.round((j + freqRate) * cellHeight) - yPos
-                );
-                ctx.fill();
-            }
+        if (!isWhole && detailed && detailed.time === time && detailed.frequency === frequency) {
+            ctx.drawImage(partPicture, 0, height - partPicture.height * cellHeight * freqRate, width, partPicture.height * cellHeight * freqRate);
+            return;
         }
+
+        const xScale = 1 / (time.to - time.from), yScale = 1 / (frequency.to - frequency.from);
+        const pictureHeight = scaledSpectrogram.rows * freqRate * cellHeight * yScale;
+        ctx.drawImage(wholePicture,
+            plotView.toPlot("time", 0) * width, height - plotView.toPlot("frequency", 0) * height - pictureHeight,
+            scaledSpectrogram.columns * timeRate * cellWidth * xScale, pictureHeight);
+
+        // When the zoom stops, the part that is shown is computed again with smaller cells
+        if (!isWhole) waiting = setTimeout(() => {
+            paint(partPicture, gaborTransform.getPart(time, frequency));
+            detailed = { time, frequency };
+            publicAPIs.drawPlot();
+        }, 120);
     }
+
+    /**
+     * Forgets what it was waiting for: another plot takes its place.
+     */
+    publicAPIs.leave = () => clearTimeout(waiting);
 
     /**
      * Clears the plot.
@@ -270,6 +321,7 @@ let gaborPlot = function (idNumber, inputGaborTransform, options = []) {
         ctx.closePath();
     }
 
+    publicAPIs.renew();
     publicAPIs.resizeCanvas();
     publicAPIs.drawPlot();
 

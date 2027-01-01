@@ -105,10 +105,10 @@ const musicManager = new function () {
 
             // Removes "[", "]" and every space in between
             track = track.split("[")[1];
-            track = track.split("]")[0];
+            track = track.split("]")[0].trim();
 
             // Divides each note
-            let notes = track.split(" ");
+            let notes = track.split(/\s+/);
             notes.forEach(note => {
                 // Checks if duration is present
                 const withDuration = note.includes("/");

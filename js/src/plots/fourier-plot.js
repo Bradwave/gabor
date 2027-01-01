@@ -36,11 +36,6 @@ let fourierPlot = function (idNumber, inputFourierTransform, options = []) {
     let numPoints;
 
     /**
-     * Height of a plot cell.
-     */
-    let cellHeight;
-
-    /**
      * Gabor transform structure.
      */
     let fourierTransform;
@@ -54,6 +49,11 @@ let fourierPlot = function (idNumber, inputFourierTransform, options = []) {
      * Percentage of the canvas width used.
      */
     let widthScale;
+
+    /**
+     * Fourier transform of every row.
+     */
+    let spectrum = [];
 
     /**
      * Exponent used to scale the spectrogram. 
@@ -127,6 +127,8 @@ let fourierPlot = function (idNumber, inputFourierTransform, options = []) {
         // Get number of points
         numPoints = fourierTransform.getNumPoints();
 
+        for (let j = 0; j < numPoints; j += freqRate) spectrum.push(fourierTransform.fourierAt(j / freqRate).abs());
+
         // Sets graphical settings
         power = toDefaultIfUndefined(options.power, 4);
         widthScale = toDefaultIfUndefined(options.scale, 0.1);
@@ -154,15 +156,13 @@ let fourierPlot = function (idNumber, inputFourierTransform, options = []) {
 
         width = plot.getWidth();
         height = plot.getHeight();
-
-        cellHeight = height / numPoints;
     }
 
     /**
      * Moves the position of the Fourier plot.
      */
     plot.getCanvas().onpointerup = (e) => {
-        if (visible && movable) {
+        if (visible && movable && !plotView.isPinching()) {
             const rect = e.target.getBoundingClientRect();
             // x position within the element
             const x = e.clientX - rect.left;
@@ -184,18 +184,16 @@ let fourierPlot = function (idNumber, inputFourierTransform, options = []) {
         ctx.clearRect(0, 0, width, height);
 
         ctx.fillStyle = themeColor("accent");
+        const yOf = (j) => height - Math.round(plotView.toPlot("frequency", j / numPoints) * height);
 
         for (let j = 0; j < numPoints; j += freqRate) {
-            // Gabor transform
-            const ft = fourierTransform.fourierAt(j / freqRate);
-            // Spectrogram
-            let spectrogram = ft.abs();
+            const spectrogram = spectrum[j / freqRate];
 
             // Grey value of the cell
             const alpha = - Math.pow(Math.exp(- spectrogram), 1 / power) + 1;
             // Position of the cell
             const xPos = Math.round((fourierPosition * width) - fourierPosition * alpha * width * widthScale);
-            const yPos = height - Math.round(j * cellHeight);
+            const yPos = yOf(j);
 
             // Draws the cell
             ctx.beginPath();
@@ -203,7 +201,7 @@ let fourierPlot = function (idNumber, inputFourierTransform, options = []) {
             ctx.rect(
                 xPos, yPos,
                 Math.round(alpha * width * widthScale),
-                height - Math.round((j + freqRate) * cellHeight) - yPos
+                yOf(j + freqRate) - yPos
             );
             ctx.fill();
             ctx.closePath();

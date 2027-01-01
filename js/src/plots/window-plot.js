@@ -191,13 +191,14 @@ let windowPlot = function (idNumber) {
 
     // With the mouse, a finger or a pen
     plot.getCanvas().onpointerdown = (e) => {
+        if (plotView.isPinching()) return;
         movingWindow = true;
         plot.getCanvas().setPointerCapture(e.pointerId);
         moveWindow(e);
     }
 
     plot.getCanvas().onpointermove = (e) => {
-        if (movingWindow) {
+        if (movingWindow && !plotView.isPinching()) {
             moveWindow(e);
         }
     }
@@ -215,7 +216,7 @@ let windowPlot = function (idNumber) {
         // x position within the element
         const x = e.clientX - rect.left;
         // Position in the signal
-        const currentPosition = constrain((x * dpi) / width, 0, 1);
+        const currentPosition = constrain(plotView.fromPlot("time", constrain((x * dpi) / width, 0, 1)), 0, 1);
 
         if (plotsManager.isWindowMovable(0)) windowPositions[0] = currentPosition;
         if (plotsManager.isWindowMovable(1) && useTwoWindows) windowPositions[1] = currentPosition;
@@ -233,6 +234,11 @@ let windowPlot = function (idNumber) {
 
         publicAPIs.clearPlot();
 
+        // Only the part that is shown
+        const { from, to } = plotView.getPart("time");
+        const first = Math.max(1, Math.floor(from * numPoints)), last = Math.min(numPoints, Math.ceil(to * numPoints) + 1);
+        const xOf = (time) => plotView.toPlot("time", time) * width;
+
         // Draws the signal
         if (showSignal) {
             ctx.lineWidth = .75;
@@ -240,21 +246,21 @@ let windowPlot = function (idNumber) {
             ctx.globalAlpha = (showWindow1 || showWindow2) ? .3 : .75;
 
             if (showAmplitudes) {
-                for (let i = 1; i < numPoints; i++) {
+                for (let i = first; i < last; i++) {
                     ctx.beginPath();
-                    ctx.moveTo(i / numPoints * width, height * 0.5);
+                    ctx.moveTo(xOf(i / numPoints), height * 0.5);
                     ctx.lineTo(
-                        i / numPoints * width,
+                        xOf(i / numPoints),
                         height - height * (0.5 + yScale * sampledSignal[i]));
                     ctx.stroke();
                     ctx.closePath();
                 }
             } else {
                 ctx.beginPath();
-                ctx.moveTo(0, height * 0.5);
-                for (let i = 1; i < numPoints; i++) {
+                ctx.moveTo(xOf(0), height * 0.5);
+                for (let i = first; i < last; i++) {
                     ctx.lineTo(
-                        i / numPoints * width,
+                        xOf(i / numPoints),
                         height - height * (0.5 + yScale * sampledSignal[i]));
                 }
                 ctx.stroke();
@@ -270,11 +276,11 @@ let windowPlot = function (idNumber) {
             ctx.lineWidth = 1;
 
             ctx.beginPath();
-            ctx.moveTo(0, height * 0.5);
-            for (let i = 1; i < numPoints; i++) {
+            ctx.moveTo(xOf(0), height * 0.5);
+            for (let i = first; i < last; i++) {
                 const w = sampledWindow2[numPoints + i - Math.round(windowPositions[1] * numPoints)];
                 ctx.lineTo(
-                    i / numPoints * width,
+                    xOf(i / numPoints),
                     height * (0.5 - yScale * w * sampledSignal[i])
                 );
             }
@@ -287,11 +293,11 @@ let windowPlot = function (idNumber) {
             ctx.lineWidth = 1;
 
             ctx.beginPath();
-            ctx.moveTo(0, height * 0.5);
-            for (let i = 1; i < numPoints; i++) {
+            ctx.moveTo(xOf(0), height * 0.5);
+            for (let i = first; i < last; i++) {
                 const w = sampledWindow[numPoints + i - Math.round(windowPositions[0] * numPoints)];
                 ctx.lineTo(
-                    i / numPoints * width,
+                    xOf(i / numPoints),
                     height * (0.5 - yScale * w * sampledSignal[i])
                 );
             }
@@ -306,17 +312,17 @@ let windowPlot = function (idNumber) {
 
             ctx.beginPath();
             ctx.setLineDash([5, 5]);
-            ctx.moveTo(windowPositions[1] * width, 0);
-            ctx.lineTo(windowPositions[1] * width, height);
+            ctx.moveTo(xOf(windowPositions[1]), 0);
+            ctx.lineTo(xOf(windowPositions[1]), height);
             ctx.stroke();
 
             ctx.beginPath();
             ctx.setLineDash([]);
-            ctx.moveTo(0, height * 0.5);
-            for (let i = 1; i < numPoints; i++) {
+            ctx.moveTo(xOf(0), height * 0.5);
+            for (let i = first; i < last; i++) {
                 const w = sampledWindow2[numPoints + i - Math.round(windowPositions[1] * numPoints)];
                 ctx.lineTo(
-                    i / numPoints * width,
+                    xOf(i / numPoints),
                     height * (0.5 - 0.4 * w)
                 );
             }
@@ -331,17 +337,17 @@ let windowPlot = function (idNumber) {
 
             ctx.beginPath();
             ctx.setLineDash([5, 5]);
-            ctx.moveTo(windowPositions[0] * width, 0);
-            ctx.lineTo(windowPositions[0] * width, height);
+            ctx.moveTo(xOf(windowPositions[0]), 0);
+            ctx.lineTo(xOf(windowPositions[0]), height);
             ctx.stroke();
 
             ctx.beginPath();
             ctx.setLineDash([]);
-            ctx.moveTo(0, height * 0.5);
-            for (let i = 1; i < numPoints; i++) {
+            ctx.moveTo(xOf(0), height * 0.5);
+            for (let i = first; i < last; i++) {
                 const w = sampledWindow[numPoints + i - Math.round(windowPositions[0] * numPoints)];
                 ctx.lineTo(
-                    i / numPoints * width,
+                    xOf(i / numPoints),
                     height * (0.5 - 0.4 * w)
                 );
             }

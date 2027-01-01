@@ -73,7 +73,7 @@ let synthesisPlot = function (id) {
         maxAmplitude = Math.max(...synthesizedSignal);
 
         // Sets the scale according to the amplitude
-        yScale = 0.4 / maxAmplitude;
+        yScale = 0.4 / (maxAmplitude || 1);
 
         // Draws the plot
         publicAPIs.drawPlot();
@@ -105,24 +105,29 @@ let synthesisPlot = function (id) {
 
         publicAPIs.clearPlot();
 
+        // Only the part that is shown
+        const { from, to } = plotView.getPart("time");
+        const first = Math.max(1, Math.floor(from * numPoints)), last = Math.min(numPoints, Math.ceil(to * numPoints) + 1);
+        const xOf = (time) => plotView.toPlot("time", time) * width;
+
         ctx.strokeStyle = themeColor("primary");
         ctx.lineWidth = .75;
 
         if (showAmplitudes) {
-            for (let i = 1; i < numPoints; i++) {
+            for (let i = first; i < last; i++) {
                 ctx.beginPath();
-                ctx.moveTo(i / numPoints * width, height * 0.5);
+                ctx.moveTo(xOf(i / numPoints), height * 0.5);
                 ctx.lineTo(
-                    i / numPoints * width,
+                    xOf(i / numPoints),
                     height - height * (0.5 + yScale * synthesizedSignal[i]));
                 ctx.stroke();
             }
         } else {
             ctx.beginPath();
-            ctx.moveTo(0, height * 0.5);
-            for (let i = 1; i < numPoints; i++) {
+            ctx.moveTo(xOf(0), height * 0.5);
+            for (let i = first; i < last; i++) {
                 ctx.lineTo(
-                    i / numPoints * width,
+                    xOf(i / numPoints),
                     height - height * (0.5 + yScale * synthesizedSignal[i]));
             }
             ctx.stroke();
