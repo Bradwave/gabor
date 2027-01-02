@@ -329,10 +329,34 @@ let musicSignal = function (inputTracks, options = []) {
      * @returns The sampled signal.
      */
     const sample = (N) => {
-        let sampledSignal = [];
-        for (let i = 0; i < N; i++) {
-            sampledSignal[i] = publicAPIs.valueAt(i / N, i);
-        }
+        let sampledSignal = new Array(N).fill(0);
+        if (duration <= 0) return sampledSignal;
+
+        tracks.forEach((track, j) => {
+            if (track.length === 0) return;
+            const trackEnd = tracksLength[j];
+            let k = 0;
+            let dt = 0;
+            let note = track[0];
+            let freq = noteToFreq(note.note, toDefaultIfUndefined(note.oct, 0));
+
+            for (let i = 0; i < N; i++) {
+                const time = (i / N) * duration;
+                if (time >= trackEnd) break;
+
+                while (dt + note.d < time && k + 1 < track.length) {
+                    dt += note.d;
+                    k++;
+                    note = track[k];
+                    freq = noteToFreq(note.note, toDefaultIfUndefined(note.oct, 0));
+                }
+
+                sampledSignal[i] += publicAPIs.edgesAt((time - dt) / note.d) * note.vol
+                    * Math.sin(2 * Math.PI * freq * time)
+                    + noiseFactor * noiseAt(j, i);
+            }
+        });
+
         return sampledSignal;
     }
 
@@ -543,6 +567,11 @@ let transformManager = function (inputSignal, inputWindowFunction, options = [])
     let maxSpectrum;
 
     /**
+     * Maximum spectrum value before any cut.
+     */
+    let wholeMaxSpectrum;
+
+    /**
      * Denoise factor;
      */
     let denoiseFactor;
@@ -683,12 +712,20 @@ let transformManager = function (inputSignal, inputWindowFunction, options = [])
         cos = new Float64Array(rows * numPoints);
         sin = new Float64Array(rows * numPoints);
 
+        const baseOmega = lowest();
+        const omegaScale = range.max + padding;
         for (let row = 0; row < rows; row++) {
-            const omega = lowest() + row * freqRate / numPoints * (range.max + padding);
+            const omega = baseOmega + row * freqRate / numPoints * omegaScale;
+            const dPhi = -2 * Math.PI * dt * omega;
+            const dc = Math.cos(dPhi), ds = Math.sin(dPhi);
+            let c = 1, s = 0;
+            const offset = row * numPoints;
             for (let t = 0; t < numPoints; t++) {
-                const phi = - 2 * Math.PI * (t / numPoints * signalDuration) * omega;
-                cos[row * numPoints + t] = Math.cos(phi);
-                sin[row * numPoints + t] = Math.sin(phi);
+                cos[offset + t] = c;
+                sin[offset + t] = s;
+                const cNext = c * dc - s * ds;
+                s = s * dc + c * ds;
+                c = cNext;
             }
         }
     }
@@ -752,13 +789,21 @@ let transformManager = function (inputSignal, inputWindowFunction, options = [])
         const size = time.to - time.from;
         const partColumns = Math.min(columns, Math.ceil(size * numPoints));
         const values = new Float64Array(partColumns * rows);
+        if (partColumns === 0) return { columns: partColumns, rows: rows, values: values };
+
         const fRe = new Float64Array(numPoints), fIm = new Float64Array(numPoints);
+        const radius1 = radiusOf(sampledWindow1);
+        const radius = useTwoWindows ? Math.max(radius1, radiusOf(sampledWindow2)) : radius1;
+        const xMin = Math.min(numPoints - 1, Math.round(time.from * numPoints));
+        const xMax = Math.min(numPoints - 1, Math.round((time.from + (partColumns - 1) / partColumns * size) * numPoints));
+        const tStart = Math.max(0, xMin - radius);
+        const tEnd = Math.min(numPoints, xMax + radius);
 
         const absoluteAt = (sampledWindow, x) => {
             let sumRe = 0, sumIm = 0;
-            const radius = radiusOf(sampledWindow);
-            const to = Math.min(numPoints, x + radius);
-            for (let t = Math.max(0, x - radius); t < to; t++) {
+            const winRadius = radiusOf(sampledWindow);
+            const to = Math.min(numPoints, x + winRadius);
+            for (let t = Math.max(0, x - winRadius); t < to; t++) {
                 const g = sampledWindow[numPoints + t - x];
                 sumRe += fRe[t] * g;
                 sumIm += fIm[t] * g;
@@ -766,13 +811,21 @@ let transformManager = function (inputSignal, inputWindowFunction, options = [])
             return Math.hypot(sumRe, sumIm) * dt;
         }
 
+        const baseOmega = lowest();
+        const omegaScale = range.max + padding;
         for (let row = 0; row < rows; row++) {
             const height = frequency.from + row * freqRate / numPoints * (frequency.to - frequency.from);
-            const omega = lowest() + height * (range.max + padding);
-            for (let t = 0; t < numPoints; t++) {
-                const phi = - 2 * Math.PI * (t / numPoints * signalDuration) * omega;
-                fRe[t] = sampledSignal[t] * Math.cos(phi);
-                fIm[t] = sampledSignal[t] * Math.sin(phi);
+            const omega = baseOmega + height * omegaScale;
+            const dPhi = -2 * Math.PI * dt * omega;
+            const dc = Math.cos(dPhi), ds = Math.sin(dPhi);
+            const phi0 = tStart * dPhi;
+            let c = Math.cos(phi0), s = Math.sin(phi0);
+            for (let t = tStart; t < tEnd; t++) {
+                fRe[t] = sampledSignal[t] * c;
+                fIm[t] = sampledSignal[t] * s;
+                const cNext = c * dc - s * ds;
+                s = s * dc + c * ds;
+                c = cNext;
             }
 
             const wholeRow = Math.min(rows - 1, Math.floor(height * numPoints / freqRate));
@@ -804,7 +857,7 @@ let transformManager = function (inputSignal, inputWindowFunction, options = [])
         }
 
         wholeSpectrum = absoluteValues();
-        maxSpectrum = findMax(wholeSpectrum);
+        wholeMaxSpectrum = maxSpectrum = findMax(wholeSpectrum);
     }
 
     const absoluteValues = () => re.map((a, k) => Math.sqrt(a * a + im[k] * im[k]));
@@ -829,23 +882,29 @@ let transformManager = function (inputSignal, inputWindowFunction, options = [])
      */
     publicAPIs.getScaledSpectrogram = () => {
         const values = absoluteValues();
-        maxSpectrum = findMax(values);
+        maxSpectrum = wholeMaxSpectrum;
 
         return {
             columns: columns, rows: rows,
             values: values.map(value => {
-                const c = value / maxSpectrum;
+                const c = Math.min(1, value / maxSpectrum);
                 return isProcessed && c < denoiseFactor ? 0 : c;
             })
         };
     }
 
+    const getThresholdSq = () => {
+        if (!isProcessed || denoiseFactor <= 0) return 0;
+        const threshold = denoiseFactor * maxSpectrum;
+        return threshold * threshold;
+    }
+
     /**
      * True if a cell is part of the signal made again: not cut, and not filtered.
      */
-    const isKept = (k) => {
-        const value = Math.sqrt(re[k] * re[k] + im[k] * im[k]);
-        return value > 0 && !(isProcessed && value / maxSpectrum < denoiseFactor);
+    const isKept = (k, thresholdSq = getThresholdSq()) => {
+        const magSq = re[k] * re[k] + im[k] * im[k];
+        return magSq > 0 && magSq >= thresholdSq;
     }
 
     /**
@@ -856,6 +915,7 @@ let transformManager = function (inputSignal, inputWindowFunction, options = [])
         const center = frequency === undefined ? 0 : Math.round(publicAPIs.heightOf(frequency) * numPoints / freqRate);
         const from = frequency === undefined ? 0 : Math.max(0, center - 2);
         const to = frequency === undefined ? rows - 1 : Math.min(rows - 1, center + 2);
+        const thresholdSq = getThresholdSq();
 
         return Float64Array.from({ length: columns }, (_, column) => {
             let left = 0, whole = 0;
@@ -864,7 +924,7 @@ let transformManager = function (inputSignal, inputWindowFunction, options = [])
                 // Every row counts the same when they are all there: it is for the noise
                 const weight = frequency === undefined ? 1 : wholeSpectrum[k];
                 whole += weight;
-                if (isKept(k)) left += weight;
+                if (isKept(k, thresholdSq)) left += weight;
             }
             return whole > 0 ? left / whole : 1;
         });
@@ -872,17 +932,21 @@ let transformManager = function (inputSignal, inputWindowFunction, options = [])
 
     publicAPIs.synthesizeSignal = () => {
         const synthesizedSignal = new Array(numPoints).fill(0);
+        const scale = freqRate / numPoints;
+        const thresholdSq = getThresholdSq();
 
         for (let row = 0; row < rows; row++) {
+            const rowOffset = row * numPoints;
             for (let column = 0; column < columns; column++) {
                 const k = row * columns + column;
-                if (!isKept(k)) continue;
+                if (!isKept(k, thresholdSq)) continue;
 
                 // Real part of the transform times e^(2 * PI * t * omega)
+                const reK = re[k] * scale;
+                const imK = im[k] * scale;
                 const to = Math.min(numPoints, (column + 1) * timeRate);
                 for (let t = column * timeRate; t < to; t++) {
-                    synthesizedSignal[t] += (re[k] * cos[row * numPoints + t] + im[k] * sin[row * numPoints + t])
-                        / (numPoints / freqRate);
+                    synthesizedSignal[t] += reK * cos[rowOffset + t] + imK * sin[rowOffset + t];
                 }
             }
         }

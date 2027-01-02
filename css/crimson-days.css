@@ -281,14 +281,8 @@ canvas.plot:focus {
     outline: none;
 }
 
-canvas.plot.main:focus {
-    transform: translate(0px, -2px);
-    box-shadow: 0 0 20px var(--shade);
-}
-
-canvas.focused {
-    /* transform: translate(0px, -2px); */
-    box-shadow: 0 0 20px var(--shade);
+.views canvas.plot:focus-visible {
+    box-shadow: 0 0 0 1px var(--line);
 }
 
 /* */
@@ -314,17 +308,6 @@ div.plot-controls {
 
 :root[data-theme="dark"] .views {
     box-shadow: 0 0 0 1px #ffffff1c, 0 1px 6px var(--shade);
-}
-
-/* Only a thin edge for the plot in use: one shadow is enough */
-
-.views :is(canvas.plot.main:focus, canvas.focused), :root[data-theme="dark"] .views :is(canvas.plot.main:focus, canvas.focused) {
-    transform: none;
-    box-shadow: none;
-}
-
-.views canvas.plot:focus-visible {
-    box-shadow: 0 0 0 1px var(--line) !important;
 }
 
 /* Names of the plots, in the room between them */
@@ -894,12 +877,6 @@ div.selection-area {
     background-color: color-mix(in srgb, var(--accent) 15%, transparent);
     border: 1px solid var(--accent);
     transition: opacity .1s ease-in-out;
-}
-
-/* On the dark theme a shadow alone is hard to see: it gets a thin light edge */
-
-:root[data-theme="dark"] :is(canvas.plot.main:focus, canvas.focused) {
-    box-shadow: 0 0 0 1px #ffffff26, 0 4px 20px var(--shade);
 }
 
 /* -- 2.8 Phones -- */

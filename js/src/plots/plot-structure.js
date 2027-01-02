@@ -3,7 +3,14 @@
  * @param {String} name Name of the CSS variable, without "--".
  * @returns The color.
  */
-const themeColor = (name) => getComputedStyle(document.documentElement).getPropertyValue("--" + name).trim();
+const themeColors = new Map();
+const themeColor = (name) => {
+    if (!themeColors.has(name)) {
+        themeColors.set(name, getComputedStyle(document.documentElement).getPropertyValue("--" + name).trim());
+    }
+    return themeColors.get(name);
+};
+window.addEventListener("themechange", () => themeColors.clear());
 
  /**
   * General plot structure.

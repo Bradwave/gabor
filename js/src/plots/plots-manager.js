@@ -401,12 +401,13 @@ const plotsManager = new function () {
                 // Draws the plot
                 plot.drawPlot();
             });
+            fitTextarea();
         }, waitTime);
     }
 
     // On theme change
     window.addEventListener("themechange", () => {
-        plots.get('gabor')?.renew();
+        plots.get('gabor')?.repaint();
         plots.forEach(plot => plot.drawPlot());
     });
 
@@ -541,7 +542,6 @@ const plotsManager = new function () {
     // The font can come later, and the width can change
     const fitTextarea = () => OnInput.call(textarea);
     document.fonts.ready.then(fitTextarea);
-    window.addEventListener("resize", fitTextarea);
 
     // The same notes on the staves
     const sheet = musicSheetEditor(document.getElementById("sheet"), (text) => {
@@ -590,7 +590,7 @@ const plotsManager = new function () {
         if (typeof musicSheet === 'undefined') {
             musicSheet = textareaValue;
         } else {
-            if (textarea.value == "bach toccata") {
+            if (textareaValue == "bach toccata") {
                 // Change parameters for Bach's toccata
                 plotInputs.get('time-scale').value = 2;
                 plotInputs.get('volume').value = 2;
@@ -599,8 +599,8 @@ const plotsManager = new function () {
                 plotInputs.get('sigma-2').value = 0.5;
                 useTwoWindows = true;
                 plotInputs.get('zoom').value = 0.15;
-            } else if (textarea.value == "ode to joy") {
-                // Change parameters for Bach's toccata
+            } else if (textareaValue == "ode to joy") {
+                // Change parameters for Ode to Joy
                 plotInputs.get('time-scale').value = 12;
                 plotInputs.get('volume').value = 1;
                 plotInputs.get('noise').value = 0.05;

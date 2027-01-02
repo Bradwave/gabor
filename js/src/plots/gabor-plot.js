@@ -244,33 +244,75 @@ let gaborPlot = function (idNumber, inputGaborTransform, options = []) {
     let detailed = null;
     let waiting;
 
+    const isLittleEndian = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+
+    const parseRgb = (color) => {
+        if (color.startsWith("#")) {
+            const hex = color.slice(1);
+            if (hex.length === 3) {
+                return [
+                    parseInt(hex[0] + hex[0], 16),
+                    parseInt(hex[1] + hex[1], 16),
+                    parseInt(hex[2] + hex[2], 16)
+                ];
+            }
+            if (hex.length >= 6) {
+                return [
+                    parseInt(hex.slice(0, 2), 16),
+                    parseInt(hex.slice(2, 4), 16),
+                    parseInt(hex.slice(4, 6), 16)
+                ];
+            }
+        }
+        const match = color.match(/rgba?\(\s*(\d+)\s*[,\s]\s*(\d+)\s*[,\s]\s*(\d+)/);
+        if (match) return [+match[1], +match[2], +match[3]];
+        return [0, 0, 0];
+    }
+
     const paint = (picture, { columns, rows, values }) => {
         picture.width = columns;
         picture.height = rows;
         const pictureCtx = picture.getContext("2d");
         const image = pictureCtx.createImageData(columns, rows);
+        const pixels = new Uint32Array(image.data.buffer);
 
         // From the background to the ink
-        const from = parseInt(themeColor("background").slice(1, 3), 16);
-        const to = parseInt(themeColor("primary").slice(1, 3), 16);
+        const [fromR, fromG, fromB] = parseRgb(themeColor("background"));
+        const [toR, toG, toB] = parseRgb(themeColor("primary"));
+        const dR = toR - fromR, dG = toG - fromG, dB = toB - fromB;
 
-        for (let k = 0; k < values.length; k++) {
-            const grey = from + values[k] * (to - from);
+        for (let row = 0; row < rows; row++) {
+            const srcOffset = row * columns;
             // The first row is the lowest
-            const at = 4 * ((rows - 1 - Math.floor(k / columns)) * columns + k % columns);
-            image.data[at] = image.data[at + 1] = image.data[at + 2] = grey;
-            image.data[at + 3] = 255;
+            const dstOffset = (rows - 1 - row) * columns;
+            for (let col = 0; col < columns; col++) {
+                const v = values[srcOffset + col];
+                const r = (fromR + v * dR + 0.5) | 0;
+                const g = (fromG + v * dG + 0.5) | 0;
+                const b = (fromB + v * dB + 0.5) | 0;
+                pixels[dstOffset + col] = isLittleEndian
+                    ? (255 << 24) | (b << 16) | (g << 8) | r
+                    : (r << 24) | (g << 16) | (b << 8) | 255;
+            }
         }
         pictureCtx.putImageData(image, 0, 0);
     }
 
     /**
-     * After a change of the values, or of the colors.
+     * After a change of the colors, without computing the values again.
+     */
+    publicAPIs.repaint = () => {
+        if (!scaledSpectrogram) return;
+        paint(wholePicture, scaledSpectrogram);
+        detailed = null;
+    }
+
+    /**
+     * After a change of the values.
      */
     publicAPIs.renew = () => {
         scaledSpectrogram = gaborTransform.getScaledSpectrogram();
-        paint(wholePicture, scaledSpectrogram);
-        detailed = null;
+        publicAPIs.repaint();
     }
 
     /**

@@ -113,6 +113,8 @@ let fourierPlot = function (idNumber, inputFourierTransform, options = []) {
      * @param {*} options 
      */
     publicAPIs.updatePlot = (inputFourierTransform, options) => {
+        spectrum = [];
+
         // Sets the frequency sample rate
         freqRate = toDefaultIfUndefined(options.freqRate, 12);
 
@@ -206,6 +208,7 @@ let fourierPlot = function (idNumber, inputFourierTransform, options = []) {
             ctx.fill();
             ctx.closePath();
         }
+        ctx.globalAlpha = 1;
     }
     /**
      * Clears the plot.

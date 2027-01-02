@@ -114,17 +114,17 @@ let synthesisPlot = function (id) {
         ctx.lineWidth = .75;
 
         if (showAmplitudes) {
+            ctx.beginPath();
             for (let i = first; i < last; i++) {
-                ctx.beginPath();
-                ctx.moveTo(xOf(i / numPoints), height * 0.5);
-                ctx.lineTo(
-                    xOf(i / numPoints),
-                    height - height * (0.5 + yScale * synthesizedSignal[i]));
-                ctx.stroke();
+                const x = xOf(i / numPoints);
+                ctx.moveTo(x, height * 0.5);
+                ctx.lineTo(x, height - height * (0.5 + yScale * synthesizedSignal[i]));
             }
+            ctx.stroke();
         } else {
             ctx.beginPath();
-            ctx.moveTo(xOf(0), height * 0.5);
+            const start = first - 1;
+            ctx.moveTo(xOf(start / numPoints), height - height * (0.5 + yScale * synthesizedSignal[start]));
             for (let i = first; i < last; i++) {
                 ctx.lineTo(
                     xOf(i / numPoints),

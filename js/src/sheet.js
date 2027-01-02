@@ -1,9 +1,11 @@
 /**
- * The notes on one or two staves. It writes the same text of the box above, and reads it.
- * @param {*} container Element where it goes, with the staves inside ".staves" and the buttons inside ".sheet-tools".
- * @param {Function} onEdit Called with the new text.
+ * Interactive music sheet editor on one or two staves (treble and bass).
+ * Reads and writes the same text notation used by the music-sheet textarea.
+ * @param {HTMLElement} container Element containing ".staves" and ".sheet-tools".
+ * @param {Function} onEdit Callback invoked with the updated notation string.
+ * @returns Public APIs.
  */
-const musicSheetEditor = function (container, onEdit) {
+let musicSheetEditor = function (container, onEdit) {
 
     /**
      * Public methods.
@@ -11,46 +13,55 @@ const musicSheetEditor = function (container, onEdit) {
     let publicAPIs = {};
 
     /*_______________________________________
-    |   Notes
+    |   Notes and notation
     */
 
     const LETTERS = "abcdefg";
 
     /**
-     * Lengths with their own drawing.
+     * Note lengths with dedicated glyphs.
      */
-    const LENGTHS = [8, 4, 2, 1, .5, .25];
+    const LENGTHS = [8, 4, 2, 1, 0.5, 0.25];
 
     /**
-     * Voices: arrays of notes { step, accidental, length, volume }. The step counts the white keys from the first "a",
-     * and there is none in a pause.
+     * Voices: arrays of notes { step, accidental, length, volume }.
+     * Diatonic step counts white keys from the fundamental "a"; undefined marks a rest.
      */
     let voices = [[]];
 
     /**
-     * Voice and index of the selected note.
+     * Voice and note index currently selected, or null.
      */
     let selected = null;
 
     /**
-     * What a new note is like.
+     * Duration settings applied to newly inserted notes.
      */
-    let next = { length: 1, isDotted: false };
+    let nextNote = { length: 1, isDotted: false };
 
     /**
-     * Texts before each change.
+     * Undo history storing notation strings before each edit.
      */
-    let past = [];
+    let history = [];
 
     /**
-     * Reads the text.
-     * @returns Voices, or nothing if something is not clear.
+     * Snapshot captured when free-form typing starts in the textarea.
      */
-    const read = (text) => {
-        const voices = text.toLowerCase().split(";").map(voice => {
-            const inside = voice.match(/\[([^\]]*)\]/);
-            return inside && inside[1].trim().split(/\s+/).map(word => {
-                const found = word.match(/^(_|[a-g][#&]?)(-?\d)?(?:\/(\d*\.?\d+))?(?::(\d*\.?\d+))?$/);
+    let beforeTyping;
+    let isFirst = true;
+
+    /**
+     * Parses notation text into diatonic voice arrays for staff rendering.
+     * Kept separate from musicManager.fromStringToMusic() because staff notation must
+     * preserve unscaled durations/volumes, rest markers, and enharmonic spellings (a# vs b&).
+     * @param {String} text Notation string such as "[a#/1 a1/2:2]; [f1/2 _/1]".
+     * @returns {Array|undefined} Parsed voices, or undefined if the syntax is invalid.
+     */
+    const parseVoices = (text) => {
+        const parsed = text.toLowerCase().split(";").map(voiceText => {
+            const match = voiceText.match(/\[([^\]]*)\]/);
+            return match && match[1].trim().split(/\s+/).map(token => {
+                const found = token.match(/^(_|[a-g][#&]?)(-?\d)?(?:\/(\d*\.?\d+))?(?::(\d*\.?\d+))?$/);
                 return found && {
                     step: found[1] === "_" ? undefined : LETTERS.indexOf(found[1][0]) + 7 * (+found[2] || 0),
                     accidental: found[1] === "_" ? "" : found[1].slice(1),
@@ -59,139 +70,203 @@ const musicSheetEditor = function (container, onEdit) {
                 };
             });
         });
-        return voices.every(voice => voice && voice.every(note => note && note.length > 0)) ? voices : undefined;
+        return parsed.every(voice => voice && voice.every(note => note && note.length > 0)) ? parsed : undefined;
     }
 
-    const nameOf = (note) => LETTERS[(note.step % 7 + 7) % 7] + note.accidental + (Math.floor(note.step / 7) || "");
-
-    const write = (music = voices) => music.map(voice => "[" + voice.map(note => {
-        const isPause = note.step === undefined;
-        const name = isPause ? "_" : nameOf(note);
-        return name + "/" + +note.length.toFixed(3) + (note.volume === 1 || isPause ? "" : ":" + +note.volume.toFixed(2));
-    }).join(" ") + "]").join("; ");
-
     /**
-     * True if two texts are the same music.
+     * Formats a single note's pitch name (e.g. "a#", "c1", "g-1").
+     * @param {Object} note Note object.
+     * @returns {String} Pitch string.
      */
-    publicAPIs.isSame = (a, b) => a === b || (!!read(a) && !!read(b) && write(read(a)) === write(read(b)));
+    const nameOf = (note) => {
+        return LETTERS[(note.step % 7 + 7) % 7] + note.accidental + (Math.floor(note.step / 7) || "");
+    }
 
     /**
-     * Shows a text. It stays as it was if it cannot be read.
+     * Serializes voice arrays back into the text notation format.
+     * @param {Array} music Voices array (defaults to current voices).
+     * @returns {String} Serialized notation string.
+     */
+    const serializeVoices = (music = voices) => {
+        return music.map(voice => "[" + voice.map(note => {
+            const isPause = note.step === undefined;
+            const name = isPause ? "_" : nameOf(note);
+            return name + "/" + +note.length.toFixed(3) + (note.volume === 1 || isPause ? "" : ":" + +note.volume.toFixed(2));
+        }).join(" ") + "]").join("; ");
+    }
+
+    /**
+     * Returns whether two notation strings represent the same music.
+     * @param {String} a First notation string.
+     * @param {String} b Second notation string.
+     * @returns {Boolean} True if equivalent.
+     */
+    publicAPIs.isSame = (a, b) => {
+        if (a === b) return true;
+        const parsedA = parseVoices(a);
+        const parsedB = parseVoices(b);
+        return Boolean(parsedA && parsedB && serializeVoices(parsedA) === serializeVoices(parsedB));
+    }
+
+    /**
+     * Loads notation text into the editor. Leaves the staves unchanged if invalid.
+     * @param {String} text Notation string.
+     * @param {Boolean} isTyping True while the user is actively typing in the textarea.
      */
     publicAPIs.setText = (text, isTyping = false) => {
-        const newVoices = read(text);
+        const newVoices = parseVoices(text);
         container.classList.toggle("unclear", !newVoices);
         if (!newVoices) return;
 
-        // What was there before the typing can come back with the undo
-        const before = write();
+        // Preserve the state before typing so Undo restores it cleanly
+        const before = serializeVoices();
         beforeTyping = beforeTyping ?? before;
         voices = newVoices;
-        if (write() !== before) selected = null;
+        if (serializeVoices() !== before) selected = null;
         if (!isTyping) {
-            if (!isFirst && write() !== beforeTyping) past.push(beforeTyping);
+            if (!isFirst && serializeVoices() !== beforeTyping) history.push(beforeTyping);
             beforeTyping = undefined;
             isFirst = false;
         }
-        chooseBass();
+        chooseBassOctave();
         draw();
     }
-
-    let beforeTyping, isFirst = true;
-
-    const getSelected = () => selected && voices[selected.voice]?.[selected.index];
 
     /**
-     * After a change made here.
+     * Returns the currently selected note object, or null/undefined.
      */
-    const edited = (before) => {
-        past.push(before);
-        past = past.slice(-100);
-        draw();
-        onEdit(write());
+    const getSelectedNote = () => {
+        return selected && voices[selected.voice] && voices[selected.voice][selected.index];
     }
 
-    const change = (action) => {
-        const before = write();
+    /**
+     * Commits an edit made on the staves, recording undo history and notifying listeners.
+     * @param {String} before Serialized notation prior to the edit.
+     */
+    const commitEdit = (before) => {
+        history.push(before);
+        history = history.slice(-100);
+        draw();
+        onEdit(serializeVoices());
+    }
+
+    /**
+     * Applies a mutation to the voices and commits if the serialized notation changed.
+     * @param {Function} action Mutation callback.
+     */
+    const applyChange = (action) => {
+        const before = serializeVoices();
         action();
-        if (write() === before) draw();
-        else edited(before);
+        if (serializeVoices() === before) draw();
+        else commitEdit(before);
     }
 
     /*_______________________________________
-    |   Drawing
+    |   SVG drawing and layout
     */
 
     const staves = container.querySelector(".staves");
 
-    // What is pressed is always the same rectangle: on a touch screen it must not disappear while it is held
+    // Keep a persistent transparent hit rect so touch gestures never lose their target
     staves.innerHTML = `<svg tabindex="0" role="application" aria-label="Staff: arrows to choose and move the notes, delete to take them away">
         <g class="drawing"></g><g class="ghost"></g><rect width="100%" height="100%" fill="transparent"/></svg>`;
-    const sheet = staves.firstElementChild;
+    const svgSheet = staves.firstElementChild;
+    const drawingLayer = svgSheet.querySelector(".drawing");
+    const ghostLayer = svgSheet.querySelector(".ghost");
 
-    const GAP = 8;             // between two lines
-    const LEFT = 42;           // room for the clef
+    const LINE_GAP = 8;
+    const CLEF_MARGIN = 42;
 
     /**
-     * Step of the lowest line of each staff. The first is a treble staff, with an e; the second a bass staff, with a g.
+     * Diatonic step of the lowest line of each staff (treble E4 = 4, bass G2 = -8).
      */
     let bottomLines = [4, -8];
 
     /**
-     * Lowest and highest step.
+     * Lowest and highest editable diatonic steps.
      */
-    const LEAST = -14, MOST = 7 * 3 + 2;
+    const MIN_STEP = -14;
+    const MAX_STEP = 7 * 3 + 2;
 
     /**
-     * Octaves written over the bass clef, with a small 8 or 15: a high voice is easier to read, and sounds the same.
+     * Octave transposition indicator (0, 1 -> "8", 2 -> "15") above the bass clef.
      */
     let bassOctaves = 0;
 
-    const chooseBass = () => {
+    /**
+     * Chooses the bass clef octave shift that minimizes ledger lines for voice 2.
+     */
+    const chooseBassOctave = () => {
         const steps = (voices[1] || []).map(note => note.step).filter(step => step !== undefined);
-        // How far the notes are from the five lines
-        const distance = (octaves) => steps.reduce((sum, step) =>
-            sum + Math.max(0, -8 + 7 * octaves - step, step - 7 * octaves), 0);
-        bassOctaves = [0, 1, 2].reduce((best, octaves) => distance(octaves) < distance(best) ? octaves : best, 0);
+        const ledgerDistance = (octaves) => steps.reduce((sum, step) => {
+            return sum + Math.max(0, -8 + 7 * octaves - step, step - 7 * octaves);
+        }, 0);
+        bassOctaves = [0, 1, 2].reduce((best, octaves) => {
+            return ledgerDistance(octaves) < ledgerDistance(best) ? octaves : best;
+        }, 0);
         bottomLines = [4, -8 + 7 * bassOctaves];
     }
 
     /**
-     * Pixels for a length of 1, and height of the lowest line of each staff.
+     * Horizontal pixels per beat, bottom-line Y coordinate per staff, and sticky SVG height.
      */
-    let scale, lows = [], stavesHeight = 0;
-
-    const yOf = (voice, step) => lows[voice] - (step - bottomLines[voice]) * GAP / 2;
+    let scale = 1;
+    let staffBottomYs = [];
+    let stavesHeight = 0;
+    let lastVoiceCount = 0;
 
     /**
-     * A sign of the font Noto Music (see index.html), which has its lines as far from each other as here.
+     * Cached rendered note elements with their start/end times for zero-query 60fps follow().
      */
-    const sign = (text, x = 0, y = 0, name = "") => `<text class="sign ${name}" x="${x}" y="${y}">${text}</text>`;
-
+    let cachedNotes = [];
+    let cachedTotalDuration = 0;
 
     /**
-     * The drawing of a length: which note it is, and if there is a dot.
+     * Cached hover state to avoid redundant DOM updates in showGhost().
+     */
+    let lastUnderIndex = -1;
+    let lastGhostKey = "";
+
+    const yOf = (voice, step) => {
+        return staffBottomYs[voice] - (step - bottomLines[voice]) * LINE_GAP / 2;
+    }
+
+    /**
+     * Builds an SVG text element using the Noto Music font.
+     */
+    const musicSign = (text, x = 0, y = 0, className = "") => {
+        return `<text class="sign ${className}" x="${x}" y="${y}">${text}</text>`;
+    }
+
+    /**
+     * Maps a note duration to its base glyph length and dotted flag.
+     * @param {Number} length Duration value.
+     * @returns {{ base: Number, isDotted: Boolean }} Glyph descriptor.
      */
     const shapeOf = (length) => {
-        const base = LENGTHS.find(base => base <= length + 1e-6) || .25;
+        const base = LENGTHS.find(candidate => candidate <= length + 1e-6) || 0.25;
         return { base: base, isDotted: length >= base * 1.5 - 1e-6 };
     }
 
     /**
-     * Draws a note or a pause in 0, 0.
+     * Renders SVG markup for a note or rest centered at (0, 0).
+     * @param {Number} length Duration value.
+     * @param {Boolean} isPause True for a rest.
+     * @param {Boolean} stemUp True if the stem points upward.
+     * @returns {String} SVG fragment.
      */
-    const drawShape = (length, isPause, isUp) => {
+    const drawShape = (length, isPause, stemUp) => {
         const { base, isDotted } = shapeOf(length);
-        const dot = isDotted ? `<circle class="full" cx="10" cy="${isPause ? -GAP / 2 : -2.5}" r="1.4"/>` : "";
+        const dot = isDotted ? `<circle class="full" cx="10" cy="${isPause ? -LINE_GAP / 2 : -2.5}" r="1.4"/>` : "";
 
         if (isPause) {
             return dot + ({
-                8: `<path class="full" d="M-3 ${-GAP}h5v${GAP}h-5z"/>`,
-                4: `<path class="full" d="M-5 ${-GAP}h10v3.5h-10z"/>`,
+                8: `<path class="full" d="M-3 ${-LINE_GAP}h5v${LINE_GAP}h-5z"/>`,
+                4: `<path class="full" d="M-5 ${-LINE_GAP}h10v3.5h-10z"/>`,
                 2: `<path class="full" d="M-5 -3.5h10v3.5h-10z"/>`,
-                1: sign("\u{1D13D}", 0, 2 * GAP),
-                .5: sign("\u{1D13E}", 0, 2 * GAP),
-                .25: sign("\u{1D13F}", 0, 2 * GAP)
+                1: musicSign("\u{1D13D}", 0, 2 * LINE_GAP),
+                0.5: musicSign("\u{1D13E}", 0, 2 * LINE_GAP),
+                0.25: musicSign("\u{1D13F}", 0, 2 * LINE_GAP)
             }[base]);
         }
 
@@ -199,9 +274,12 @@ const musicSheetEditor = function (container, onEdit) {
         if (base === 8) return dot + head + `<path d="M-7.5-5v10M7.5-5v10"/>`;
         if (base === 4) return dot + head;
 
-        const x = isUp ? 4.3 : -4.3, side = isUp ? -1 : 1, end = side * 26;
+        const x = stemUp ? 4.3 : -4.3;
+        const side = stemUp ? -1 : 1;
+        const end = side * 26;
         let stem = `<path d="M${x} ${side}V${end}"/>`;
-        for (let flag = 0; flag < (base === .5 ? 1 : base === .25 ? 2 : 0); flag++) {
+        const flags = base === 0.5 ? 1 : (base === 0.25 ? 2 : 0);
+        for (let flag = 0; flag < flags; flag++) {
             const y = end - side * flag * 6.5;
             stem += `<path d="M${x} ${y}c.5 ${-side * 6} 7 ${-side * 6} 5.5 ${-side * 14}"/>`;
         }
@@ -210,82 +288,113 @@ const musicSheetEditor = function (container, onEdit) {
 
     const ACCIDENTALS = {
         "": "",
-        "#": sign("\u266F", -12, 0, "accidental"),
-        "&": sign("\u266D", -11.5, 0, "accidental")
+        "#": musicSign("\u266F", -12, 0, "accidental"),
+        "&": musicSign("\u266D", -11.5, 0, "accidental")
     };
 
+    /**
+     * Re-renders the SVG staves, caches note DOM references for playback, and refreshes tools.
+     */
     const draw = () => {
         const shown = voices.slice(0, 2);
-        const total = Math.max(...shown.map(voice => voice.reduce((sum, note) => sum + note.length, 0)));
-        const shortest = Math.min(...shown.flat().map(note => note.length));
+        const total = Math.max(0, ...shown.map(voice => voice.reduce((sum, note) => sum + note.length, 0)));
+        const shortest = Math.min(Infinity, ...shown.flat().map(note => note.length));
 
-        // The same place for the same time in both staves, and room for the shortest note
-        const room = staves.clientWidth - LEFT - 34;
-        scale = Math.max(27 / Math.max(.25, shortest), Math.min(56, room / Math.max(1, total)));
-        const width = Math.max(staves.clientWidth, LEFT + total * scale + 34);
+        // Align identical times across both staves while leaving space for the shortest note
+        const availableWidth = staves.clientWidth - CLEF_MARGIN - 34;
+        scale = Math.max(27 / Math.max(0.25, shortest), Math.min(56, availableWidth / Math.max(1, total)));
+        const width = Math.max(staves.clientWidth, CLEF_MARGIN + total * scale + 34);
 
-        // Room for the notes far from the lines
+        // Allocate vertical room for ledger lines and stems
         let height = 0;
-        lows = shown.map((voice, v) => {
+        staffBottomYs = shown.map((voice, v) => {
             const bottomLine = bottomLines[v];
             const steps = voice.map(note => note.step).filter(step => step !== undefined);
             const top = Math.max(bottomLine + 11, ...steps.map(step => step + (step < bottomLine + 4 ? 6 : 1)));
             const bottom = Math.min(bottomLine - 4, ...steps.map(step => step - (step < bottomLine + 4 ? 0 : 6)));
-            const low = height + (top - bottomLine) * GAP / 2 + 6;
-            height = low + (bottomLine - bottom) * GAP / 2 + 8;
+            const low = height + (top - bottomLine) * LINE_GAP / 2 + 6;
+            height = low + (bottomLine - bottom) * LINE_GAP / 2 + 8;
             return low;
         });
-        // It never gets lower while it is used, or what is below would move
-        stavesHeight = Math.max(height, shown.length === lastVoices ? stavesHeight : 0);
-        lastVoices = shown.length;
+
+        // Keep height monotonic while the staff count is unchanged to avoid layout jumps
+        stavesHeight = Math.max(height, shown.length === lastVoiceCount ? stavesHeight : 0);
+        lastVoiceCount = shown.length;
 
         let drawing = "";
         shown.forEach((voice, v) => {
             for (let line = 0; line < 5; line++) {
-                drawing += `<path class="line" d="M0 ${lows[v] - line * GAP}H${width}"/>`;
+                drawing += `<path class="line" d="M0 ${staffBottomYs[v] - line * LINE_GAP}H${width}"/>`;
             }
-            drawing += sign(v === 0 ? "\u{1D11E}" : "\u{1D122}", 16, lows[v]);
+            drawing += musicSign(v === 0 ? "\u{1D11E}" : "\u{1D122}", 16, staffBottomYs[v]);
             if (v === 1 && bassOctaves) {
-                drawing += `<text x="16" y="${lows[v] - 4.5 * GAP}">${bassOctaves === 1 ? 8 : 15}</text>`;
+                drawing += `<text x="16" y="${staffBottomYs[v] - 4.5 * LINE_GAP}">${bassOctaves === 1 ? 8 : 15}</text>`;
             }
 
             let time = 0;
             voice.forEach((note, i) => {
-                const x = LEFT + time * scale + 12;
+                const x = CLEF_MARGIN + time * scale + 12;
                 const isPause = note.step === undefined;
-                const y = isPause ? lows[v] - 2 * GAP : yOf(v, note.step);
+                const y = isPause ? staffBottomYs[v] - 2 * LINE_GAP : yOf(v, note.step);
                 const isSelected = selected && selected.voice === v && selected.index === i;
 
-                // Short lines for the notes out of the staff
-                let more = "";
-                for (let step = bottomLines[v] - 2; !isPause && step >= note.step; step -= 2) more += `M${x - 8} ${yOf(v, step)}h16`;
-                for (let step = bottomLines[v] + 10; !isPause && step <= note.step; step += 2) more += `M${x - 8} ${yOf(v, step)}h16`;
-                if (more) drawing += `<path class="line" d="${more}"/>`;
+                // Ledger lines for notes above or below the five staff lines
+                let ledgers = "";
+                for (let step = bottomLines[v] - 2; !isPause && step >= note.step; step -= 2) {
+                    ledgers += `M${x - 8} ${yOf(v, step)}h16`;
+                }
+                for (let step = bottomLines[v] + 10; !isPause && step <= note.step; step += 2) {
+                    ledgers += `M${x - 8} ${yOf(v, step)}h16`;
+                }
+                if (ledgers) drawing += `<path class="line" d="${ledgers}"/>`;
 
-                // The weaker, the lighter
-                const opacity = isPause ? 1 : constrain(.35 + .65 * note.volume, .35, 1);
+                // Quieter notes are drawn lighter
+                const opacity = isPause ? 1 : constrain(0.35 + 0.65 * note.volume, 0.35, 1);
                 drawing += `<g class="note${isSelected ? " selected" : ""}" data-time="${time}" data-length="${note.length}" opacity="${opacity}" transform="translate(${x} ${y})">`
-                    + drawShape(note.length, isPause, note.step < bottomLines[v] + 4) + (isPause ? "" : ACCIDENTALS[note.accidental]) + "</g>";
+                    + drawShape(note.length, isPause, note.step < bottomLines[v] + 4)
+                    + (isPause ? "" : ACCIDENTALS[note.accidental])
+                    + "</g>";
                 time += note.length;
             });
-            drawing += `<path class="line" d="M${LEFT + time * scale + 4} ${lows[v]}v${-4 * GAP}"/>`;
+            drawing += `<path class="line" d="M${CLEF_MARGIN + time * scale + 4} ${staffBottomYs[v]}v${-4 * LINE_GAP}"/>`;
         });
 
-        sheet.setAttribute("width", width);
-        sheet.setAttribute("height", stavesHeight);
-        sheet.querySelector(".drawing").innerHTML = drawing;
+        svgSheet.setAttribute("width", width);
+        svgSheet.setAttribute("height", stavesHeight);
+        drawingLayer.innerHTML = drawing;
+
+        // Cache note elements and total duration across all voices for 60fps follow()
+        cachedTotalDuration = Math.max(0, ...voices.map(voice => voice.reduce((sum, note) => sum + note.length, 0)));
+        const noteElements = drawingLayer.querySelectorAll(".note");
+        cachedNotes = new Array(noteElements.length);
+        for (let i = 0; i < noteElements.length; i++) {
+            const element = noteElements[i];
+            const start = +element.dataset.time;
+            cachedNotes[i] = {
+                element: element,
+                start: start,
+                end: start + +element.dataset.length
+            };
+        }
+
+        lastUnderIndex = -1;
+        lastGhostKey = "";
         showGhost();
         drawTools();
     }
 
-    let lastVoices = 0;
-
     /*_______________________________________
-    |   Buttons
+    |   Toolbar
     */
 
     const tools = container.querySelector(".sheet-tools");
-    const LENGTH_NAMES = { 4: "whole note", 2: "half note", 1: "quarter note", .5: "eighth note", .25: "sixteenth note" };
+    const LENGTH_NAMES = {
+        4: "whole note",
+        2: "half note",
+        1: "quarter note",
+        0.5: "eighth note",
+        0.25: "sixteenth note"
+    };
 
     tools.innerHTML = Object.keys(LENGTH_NAMES).sort((a, b) => b - a).map(length =>
         `<button type="button" class="tool" data-length="${length}" title="${LENGTH_NAMES[length]}" aria-label="${LENGTH_NAMES[length]}">
@@ -302,144 +411,184 @@ const musicSheetEditor = function (container, onEdit) {
         <button type="button" class="tool" data-tool="undo" title="Undo" aria-label="Undo"><svg class="icon"><use href="#icon-undo"/></svg></button>
         <button type="button" class="tool" data-tool="staff"><svg class="icon"><use href="#icon-add"/></svg>staff</button>`;
 
-    const tool = (name) => tools.querySelector(`[data-tool="${name}"]`);
+    const getTool = (name) => tools.querySelector(`[data-tool="${name}"]`);
 
+    /**
+     * Synchronizes toolbar button states with the current selection.
+     */
     const drawTools = () => {
-        const note = getSelected();
-        const { base, isDotted } = note ? shapeOf(note.length) : { base: next.length, isDotted: next.isDotted };
-        tools.querySelectorAll("[data-length]").forEach(button => button.setAttribute("aria-pressed", +button.dataset.length === base));
-        tool("dot").setAttribute("aria-pressed", isDotted);
-        tool("pause").setAttribute("aria-pressed", !!note && note.step === undefined);
+        const note = getSelectedNote();
+        const { base, isDotted } = note ? shapeOf(note.length) : { base: nextNote.length, isDotted: nextNote.isDotted };
+        tools.querySelectorAll("[data-length]").forEach(button => {
+            button.setAttribute("aria-pressed", +button.dataset.length === base);
+        });
+        getTool("dot").setAttribute("aria-pressed", isDotted);
+        getTool("pause").setAttribute("aria-pressed", Boolean(note && note.step === undefined));
         for (const sign of ["#", "&"]) {
-            tool(sign).setAttribute("aria-pressed", !!note && note.accidental === sign);
-            tool(sign).disabled = !note || note.step === undefined;
+            getTool(sign).setAttribute("aria-pressed", Boolean(note && note.accidental === sign));
+            getTool(sign).disabled = !note || note.step === undefined;
         }
-        tool("pause").disabled = tool("delete").disabled = !note;
-        tool("volume").disabled = !note || note.step === undefined;
-        tool("volume").value = note && note.step !== undefined ? note.volume : "";
-        tool("undo").disabled = past.length === 0;
+        getTool("pause").disabled = getTool("delete").disabled = !note;
+        getTool("volume").disabled = !note || note.step === undefined;
+        getTool("volume").value = note && note.step !== undefined ? note.volume : "";
+        getTool("undo").disabled = history.length === 0;
         const hasTwo = voices.length > 1;
-        tool("staff").title = hasTwo ? "Take the second staff away" : "Add a second staff";
-        tool("staff").querySelector("use").setAttribute("href", hasTwo ? "#icon-remove" : "#icon-add");
+        getTool("staff").title = hasTwo ? "Take the second staff away" : "Add a second staff";
+        getTool("staff").querySelector("use").setAttribute("href", hasTwo ? "#icon-remove" : "#icon-add");
     }
 
-    const remove = () => change(() => {
+    /**
+     * Removes the currently selected note, keeping at least a rest in its staff.
+     */
+    const removeSelectedNote = () => applyChange(() => {
         const voice = voices[selected.voice];
         voice.splice(selected.index, 1);
-        // A staff always has something
-        if (voice.length === 0) voice.push({ step: undefined, accidental: "", length: 1, volume: 1 });
+        if (voice.length === 0) {
+            voice.push({ step: undefined, accidental: "", length: 1, volume: 1 });
+        }
         selected.index = Math.max(0, selected.index - 1);
     });
 
+    /**
+     * Restores the previous state from undo history.
+     */
     const undo = () => {
-        if (past.length === 0) return;
-        const text = past.pop();
-        voices = read(text);
-        if (!getSelected()) selected = null;
-        chooseBass();
+        if (history.length === 0) return;
+        const previousText = history.pop();
+        voices = parseVoices(previousText);
+        if (!getSelectedNote()) selected = null;
+        chooseBassOctave();
         draw();
-        onEdit(text);
+        onEdit(previousText);
     }
 
-    tools.onclick = (e) => {
-        const button = e.target.closest("button");
+    tools.onclick = (event) => {
+        const button = event.target.closest("button");
         if (!button) return;
-        const note = getSelected();
+        const note = getSelectedNote();
         const { length, tool } = button.dataset;
 
         if (length || tool === "dot") {
-            const shape = note ? shapeOf(note.length) : { base: next.length, isDotted: next.isDotted };
-            next = length ? { length: +length, isDotted: shape.isDotted } : { length: shape.base, isDotted: !shape.isDotted };
-            change(() => { if (note) note.length = next.length * (next.isDotted ? 1.5 : 1); });
+            const shape = note ? shapeOf(note.length) : { base: nextNote.length, isDotted: nextNote.isDotted };
+            nextNote = length
+                ? { length: +length, isDotted: shape.isDotted }
+                : { length: shape.base, isDotted: !shape.isDotted };
+            applyChange(() => {
+                if (note) note.length = nextNote.length * (nextNote.isDotted ? 1.5 : 1);
+            });
         } else if (tool === "pause") {
-            change(() => { [note.step, note.accidental] = [note.step === undefined ? bottomLines[selected.voice] + 4 : undefined, ""]; });
+            applyChange(() => {
+                [note.step, note.accidental] = [note.step === undefined ? bottomLines[selected.voice] + 4 : undefined, ""];
+            });
         } else if (tool === "#" || tool === "&") {
-            change(() => { note.accidental = note.accidental === tool ? "" : tool; });
+            applyChange(() => {
+                note.accidental = note.accidental === tool ? "" : tool;
+            });
         } else if (tool === "delete") {
-            remove();
+            removeSelectedNote();
         } else if (tool === "undo") {
             undo();
         } else if (tool === "staff") {
-            change(() => {
+            applyChange(() => {
                 if (voices.length > 1) {
-                    voices = voices.slice(0, 1);
-                    if (!getSelected()) selected = null;
+                    // Remove only voice 2 so any additional voices (3+) are preserved
+                    voices.splice(1, 1);
+                    if (selected && selected.voice === 1) selected = null;
+                    else if (!getSelectedNote()) selected = null;
+                    chooseBassOctave();
                 } else {
                     voices.push([{ step: undefined, accidental: "", length: 4, volume: 1 }]);
-                    chooseBass();
+                    chooseBassOctave();
                 }
             });
         }
-    }
+    };
 
-    tool("volume").onchange = () => {
-        const volume = parseFloat(tool("volume").value.replace(",", "."));
-        change(() => { if (getSelected() && volume >= 0) getSelected().volume = Math.min(99, volume); });
-    }
+    getTool("volume").onchange = () => {
+        const volume = parseFloat(getTool("volume").value.replace(",", "."));
+        applyChange(() => {
+            if (getSelectedNote() && volume >= 0) {
+                getSelectedNote().volume = Math.min(99, volume);
+            }
+        });
+    };
 
     /*_______________________________________
-    |   Notes with the pointer
+    |   Pointer and keyboard editing
     */
 
     /**
-     * Finds the note, or the place for a new one, under the pointer.
+     * Resolves a pointer event to either an existing note or an insertion slot.
+     * @param {PointerEvent|Touch} event Pointer or touch event.
+     * @returns {Object} Hit descriptor { voice, step, index, isNote?, x? }.
      */
-    const find = (e) => {
-        const r = sheet.getBoundingClientRect();
-        const x = e.clientX - r.left, y = e.clientY - r.top;
-        const voice = lows.length > 1 && y > (lows[0] + lows[1] - 4 * GAP) / 2 ? 1 : 0;
-        const step = constrain(Math.round((lows[voice] - y) / (GAP / 2)) + bottomLines[voice], LEAST, MOST);
+    const findSlot = (event) => {
+        const rect = svgSheet.getBoundingClientRect();
+        const x = event.clientX - rect.left;
+        const y = event.clientY - rect.top;
+        const voice = staffBottomYs.length > 1 && y > (staffBottomYs[0] + staffBottomYs[1] - 4 * LINE_GAP) / 2 ? 1 : 0;
+        const step = constrain(Math.round((staffBottomYs[voice] - y) / (LINE_GAP / 2)) + bottomLines[voice], MIN_STEP, MAX_STEP);
 
         let time = 0;
         for (let index = 0; index < voices[voice].length; index++) {
-            const head = LEFT + time * scale + 12;
-            if (Math.abs(x - head) < 10) return { voice, step, index, isNote: true };
-            if (x < head) return { voice, step, index, x: x };
+            const headX = CLEF_MARGIN + time * scale + 12;
+            if (Math.abs(x - headX) < 10) return { voice, step, index, isNote: true };
+            if (x < headX) return { voice, step, index, x: x };
             time += voices[voice][index].length;
         }
-        return { voice, step, index: voices[voice].length, x: LEFT + time * scale + 12 };
+        return { voice, step, index: voices[voice].length, x: CLEF_MARGIN + time * scale + 12 };
     }
 
     let held = null;
+    let lastPauseKey = null;
 
-    // A finger on a note moves it, elsewhere it moves the sheet
-    staves.addEventListener("touchstart", (e) => {
-        if (e.touches.length === 1 && find(e.touches[0]).isNote) e.preventDefault();
+    // A finger on a note drags its pitch; elsewhere it scrolls the staves
+    staves.addEventListener("touchstart", (event) => {
+        if (event.touches.length === 1 && findSlot(event.touches[0]).isNote) {
+            event.preventDefault();
+        }
     }, { passive: false });
 
-    staves.onpointerdown = (e) => {
-        if (e.button) return;
-        const found = find(e);
-        held = { ...found, startX: e.clientX, startY: e.clientY, before: write(), hasMoved: false };
+    staves.onpointerdown = (event) => {
+        if (event.button) return;
+        const found = findSlot(event);
+        held = {
+            ...found,
+            startX: event.clientX,
+            startY: event.clientY,
+            before: serializeVoices(),
+            hasMoved: false
+        };
         if (!found.isNote) return;
 
         selected = { voice: found.voice, index: found.index };
-        held.noteStep = getSelected().step;
+        held.noteStep = getSelectedNote().step;
         held.grabbed = found.step;
         draw();
-        staves.setPointerCapture(e.pointerId);
-    }
+        staves.setPointerCapture(event.pointerId);
+    };
 
-    staves.onpointermove = (e) => {
+    staves.onpointermove = (event) => {
         if (!held) {
-            // The arrow is hidden: the new note, or the one under it, tells where it is
-            if (e.pointerType === "mouse") showGhost(find(e));
+            if (event.pointerType === "mouse") showGhost(findSlot(event));
             return;
         }
-        if (Math.hypot(e.clientX - held.startX, e.clientY - held.startY) > 4) held.hasMoved = true;
+        if (Math.hypot(event.clientX - held.startX, event.clientY - held.startY) > 4) {
+            held.hasMoved = true;
+        }
 
-        // Up and down: another note
+        // Dragging vertically changes the selected note's pitch
         if (held.isNote && held.hasMoved && held.noteStep !== undefined) {
-            const r = sheet.getBoundingClientRect();
-            const step = Math.round((lows[held.voice] - (e.clientY - r.top)) / (GAP / 2)) + bottomLines[held.voice];
-            const note = getSelected();
-            const moved = constrain(held.noteStep + step - held.grabbed, LEAST, MOST);
-            if (note && note.step !== moved) {
-                note.step = moved;
+            const rect = svgSheet.getBoundingClientRect();
+            const step = Math.round((staffBottomYs[held.voice] - (event.clientY - rect.top)) / (LINE_GAP / 2)) + bottomLines[held.voice];
+            const note = getSelectedNote();
+            const movedStep = constrain(held.noteStep + step - held.grabbed, MIN_STEP, MAX_STEP);
+            if (note && note.step !== movedStep) {
+                note.step = movedStep;
                 draw();
             }
         }
-    }
+    };
 
     staves.onpointerup = () => {
         if (!held) return;
@@ -447,90 +596,124 @@ const musicSheetEditor = function (container, onEdit) {
         held = null;
 
         if (!isNote && !hasMoved) {
-            // A new note where there was nothing
-            change(() => {
-                voices[voice].splice(index, 0, { step: step, accidental: "", length: next.length * (next.isDotted ? 1.5 : 1), volume: 1 });
+            // Insert a new note at the clicked position
+            applyChange(() => {
+                voices[voice].splice(index, 0, {
+                    step: step,
+                    accidental: "",
+                    length: nextNote.length * (nextNote.isDotted ? 1.5 : 1),
+                    volume: 1
+                });
                 selected = { voice, index };
             });
         } else if (isNote && !hasMoved && noteStep === undefined) {
-            // A pause becomes a note, where it was pressed twice
-            if (lastPause === voice + "," + index) change(() => { getSelected().step = grabbed; });
-        } else if (isNote && write() !== before) {
-            edited(before);
+            // Clicking a rest twice converts it into a note at the clicked pitch
+            if (lastPauseKey === voice + "," + index) {
+                applyChange(() => { getSelectedNote().step = grabbed; });
+            }
+        } else if (isNote && serializeVoices() !== before) {
+            commitEdit(before);
         }
-        lastPause = isNote && noteStep === undefined ? voice + "," + index : null;
-        sheet.focus({ preventScroll: true });
-    }
+        lastPauseKey = isNote && noteStep === undefined ? voice + "," + index : null;
+        svgSheet.focus({ preventScroll: true });
+    };
 
-    let lastPause = null;
+    staves.onpointercancel = () => {
+        held = null;
+    };
 
-    // The finger was moving the page
-    staves.onpointercancel = () => held = null;
-    staves.onpointerleave = () => showGhost();
+    staves.onpointerleave = () => {
+        showGhost();
+    };
 
     /**
-     * Shows where a new note would go.
+     * Highlights the hovered note or draws a ghost preview at the insertion slot,
+     * skipping DOM updates when the hovered slot has not changed.
+     * @param {Object} [place] Slot descriptor from findSlot(), or undefined to clear.
      */
     const showGhost = (place) => {
-        const ghost = staves.querySelector(".ghost");
-        const notes = [...staves.querySelectorAll(".note")];
-        const under = place?.isNote ? place.index + (place.voice ? voices[0].length : 0) : -1;
-        notes.forEach((note, i) => note.classList.toggle("under", i === under));
-        ghost.innerHTML = !place || place.isNote ? "" :
-            `<g transform="translate(${place.x} ${yOf(place.voice, place.step)})">${drawShape(next.length * (next.isDotted ? 1.5 : 1), false, place.step < bottomLines[place.voice] + 4)}</g>`;
+        const under = place && place.isNote ? place.index + (place.voice ? voices[0].length : 0) : -1;
+        if (under !== lastUnderIndex) {
+            if (lastUnderIndex >= 0 && cachedNotes[lastUnderIndex]) {
+                cachedNotes[lastUnderIndex].element.classList.remove("under");
+            }
+            if (under >= 0 && cachedNotes[under]) {
+                cachedNotes[under].element.classList.add("under");
+            }
+            lastUnderIndex = under;
+        }
+
+        const noteLength = nextNote.length * (nextNote.isDotted ? 1.5 : 1);
+        const ghostKey = !place || place.isNote
+            ? ""
+            : place.voice + ":" + place.step + ":" + Math.round(place.x) + ":" + noteLength;
+        if (ghostKey !== lastGhostKey) {
+            lastGhostKey = ghostKey;
+            ghostLayer.innerHTML = ghostKey
+                ? `<g transform="translate(${place.x} ${yOf(place.voice, place.step)})">${drawShape(noteLength, false, place.step < bottomLines[place.voice] + 4)}</g>`
+                : "";
+        }
     }
 
-    container.onkeydown = (e) => {
-        if (e.target.matches("input")) return;
-        if ((e.ctrlKey || e.metaKey) && e.key === "z") {
-            e.preventDefault();
+    container.onkeydown = (event) => {
+        if (event.target.matches("input")) return;
+        if ((event.ctrlKey || event.metaKey) && event.key === "z") {
+            event.preventDefault();
             undo();
             return;
         }
-        if (!staves.contains(e.target)) return;
+        if (!staves.contains(event.target)) return;
 
-        const note = getSelected();
-        if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-            const voice = selected?.voice || 0;
-            const index = selected ? selected.index + (e.key === "ArrowRight" ? 1 : -1) : 0;
+        const note = getSelectedNote();
+        if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+            const voice = selected ? selected.voice : 0;
+            const index = selected ? selected.index + (event.key === "ArrowRight" ? 1 : -1) : 0;
             selected = { voice, index: constrain(index, 0, voices[voice].length - 1) };
             draw();
-        } else if (note && note.step !== undefined && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
-            change(() => { note.step = constrain(note.step + (e.key === "ArrowUp" ? 1 : -1), LEAST, MOST); });
-        } else if (note && (e.key === "Delete" || e.key === "Backspace")) {
-            remove();
-        } else if (e.key === "Escape") {
+        } else if (note && note.step !== undefined && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+            applyChange(() => {
+                note.step = constrain(note.step + (event.key === "ArrowUp" ? 1 : -1), MIN_STEP, MAX_STEP);
+            });
+        } else if (note && (event.key === "Delete" || event.key === "Backspace")) {
+            removeSelectedNote();
+        } else if (event.key === "Escape") {
             selected = null;
             draw();
         } else {
             return;
         }
-        e.preventDefault();
-        sheet.focus({ preventScroll: true });
-        staves.querySelector(".selected")?.scrollIntoView({ block: "nearest", inline: "nearest" });
-    }
+        event.preventDefault();
+        svgSheet.focus({ preventScroll: true });
+        const selectedEl = drawingLayer.querySelector(".selected");
+        if (selectedEl) selectedEl.scrollIntoView({ block: "nearest", inline: "nearest" });
+    };
 
     /**
-     * Colors the notes that are playing.
-     * @param {Number} position Position in the signal, from 0 to 1. Nothing if it is not playing.
+     * Highlights notes active at the given normalized playback position and scrolls if needed.
+     * @param {Number|undefined} position Normalized position in [0, 1], or undefined when stopped.
      */
     publicAPIs.follow = (position) => {
-        const total = Math.max(...voices.map(voice => voice.reduce((sum, note) => sum + note.length, 0)));
-        const now = position * total;
-        staves.querySelectorAll(".note").forEach(note => {
-            const start = +note.dataset.time;
-            note.classList.toggle("playing", position !== undefined && now >= start && now < start + +note.dataset.length);
-        });
+        const isPlaying = position !== undefined;
+        const now = isPlaying ? position * cachedTotalDuration : -1;
+        for (let i = 0; i < cachedNotes.length; i++) {
+            const item = cachedNotes[i];
+            item.element.classList.toggle("playing", isPlaying && now >= item.start && now < item.end);
+        }
 
-        // A long sheet follows the music
-        const x = LEFT + now * scale;
-        if (position !== undefined && (x < staves.scrollLeft || x > staves.scrollLeft + staves.clientWidth - 40)) {
-            staves.scrollLeft = x - LEFT;
+        // Scroll long sheets to keep the active note in view
+        const x = CLEF_MARGIN + now * scale;
+        if (isPlaying && (x < staves.scrollLeft || x > staves.scrollLeft + staves.clientWidth - 40)) {
+            staves.scrollLeft = x - CLEF_MARGIN;
         }
     }
 
-    window.addEventListener("resize", () => draw());
+    /**
+     * Redraws the staves after container resize.
+     */
+    publicAPIs.resize = () => {
+        draw();
+    }
 
     // Returns public methods
     return publicAPIs;
-}
+};

@@ -1,149 +1,256 @@
 /**
- * Plays the signal, or the one made again from the spectrogram: what is cut or filtered is not heard.
- * In the plots the notes are far slower than sounds: here the first "a" has 220 Hz, and the tempo says how long they last.
+ * Web Audio player for the original signal and the spectrogram-synthesized signal.
+ * Plays notes around A3 = 220 Hz at the configured tempo, applying spectrogram gains
+ * so cut or filtered regions are silenced in the rebuilt signal.
+ * @returns Public APIs.
  */
-const player = new function () {
-
-    const A = 220;
+let player = new function () {
 
     /**
-     * Seconds for a note of length 1.
+     * Public methods.
      */
-    let seconds = .5;
+    let publicAPIs = {};
 
     /**
-     * Sets how many notes of length 1 there are in a minute. What is playing goes on from where it is.
+     * Reference frequency for the fundamental "a" note (in Hz).
      */
-    this.setTempo = (tempo) => {
-        if (seconds === 60 / tempo) return;
-        const name = playing, position = getPosition();
-        this.stop();
-        seconds = 60 / tempo;
-        if (name) play(name, played, { from: position, to: part.to });
+    const BASE_A_HZ = 220;
+
+    /**
+     * Duration of a note of length 1 (in seconds).
+     */
+    let secondsPerBeat = 0.5;
+
+    /**
+     * Gabor transform structure currently being played.
+     */
+    let playedAnalysis = null;
+
+    /**
+     * Shared Web Audio context and active buffer source node.
+     */
+    let audioContext = null;
+    let sourceNode = null;
+
+    /**
+     * Active playback state: track name ("signal" or "synthesis"), start timestamp,
+     * visible interval, and animation frame ID.
+     */
+    let playingName;
+    let startTime = 0;
+    let activePart = null;
+    let followId = null;
+
+    /**
+     * Callback invoked with the current playback position in [0, 1], or undefined when stopped.
+     */
+    publicAPIs.onmove = () => { };
+
+    /**
+     * Callback invoked with the active track name, or undefined when stopped.
+     */
+    publicAPIs.onchange = () => { };
+
+    /**
+     * Returns the name of the currently playing track, or undefined if stopped.
+     * @returns {String|undefined} Active track name.
+     */
+    publicAPIs.getPlaying = () => {
+        return playingName;
     }
 
     /**
-     * Gabor transform structure of what is playing.
+     * Sets the playback tempo in quarter notes per minute.
+     * If audio is currently playing, restarts seamlessly from the current position.
+     * @param {Number} tempo Tempo in beats per minute.
      */
-    let played;
-
-    let context;
-    let source;
+    publicAPIs.setTempo = (tempo) => {
+        if (!(tempo > 0)) return;
+        const nextSeconds = 60 / tempo;
+        if (secondsPerBeat === nextSeconds) return;
+        const currentName = playingName;
+        const position = getPosition();
+        publicAPIs.stop();
+        secondsPerBeat = nextSeconds;
+        if (currentName && playedAnalysis && activePart) {
+            play(currentName, playedAnalysis, { from: position, to: activePart.to });
+        }
+    }
 
     /**
-     * Name of what is playing, and the time when it started.
+     * Renders the signal or its spectrogram-rebuilt version into a PCM Float32Array.
+     * @param {*} analysis Gabor transform structure with its underlying signal.
+     * @param {Boolean} isRebuilt True to apply spectrogram cut/filter gains.
+     * @param {Number} sampleRate Output sample rate in Hz.
+     * @returns {Float32Array} Rendered mono audio samples in [-1, 1].
      */
-    let playing, startTime, part;
-
-    /**
-     * Called with the position in the signal, from 0 to 1, while it plays. With nothing when it stops.
-     */
-    this.onmove = () => { };
-
-    /**
-     * Called with the name of what is playing, or nothing.
-     */
-    this.onchange = () => { };
-
-    this.getPlaying = () => playing;
-
-    /**
-     * Computes the sound.
-     * @param {*} analysis Gabor transform structure, with its signal.
-     * @param {Boolean} isMadeAgain True for the signal made again from the spectrogram.
-     * @param {Number} rate Samples for every second.
-     */
-    this.render = (analysis, isMadeAgain, rate) => {
+    publicAPIs.render = (analysis, isRebuilt, sampleRate) => {
         const signal = analysis.getSignal();
         const timeScale = musicManager.getTimeScale();
-        const length = Math.ceil(signal.getDuration() / timeScale * seconds * rate);
-        const sound = new Float32Array(length);
+        const duration = signal.getDuration();
 
-        // The gains have one value for each column of the spectrogram
+        if (!(timeScale > 0) || !(duration > 0) || !(secondsPerBeat > 0) || !(sampleRate > 0)) {
+            return new Float32Array(0);
+        }
+
+        const length = Math.ceil(duration / timeScale * secondsPerBeat * sampleRate);
+        if (length <= 0) return new Float32Array(0);
+
+        const sound = new Float32Array(length);
+        const invFade = 1 / (0.006 * sampleRate);
+
+        /**
+         * Returns a time-varying gain function interpolated across spectrogram columns.
+         */
         const gainsOf = (frequency) => {
-            if (!isMadeAgain) return () => 1;
+            if (!isRebuilt) return () => 1;
             const gains = analysis.getGains(frequency);
+            const maxIndex = gains.length - 1;
             return (i) => {
-                const x = i / length * (gains.length - 1), k = Math.floor(x);
-                return gains[k] + (x - k) * ((gains[k + 1] ?? gains[k]) - gains[k]);
+                const x = (i / length) * maxIndex;
+                const k = Math.floor(x);
+                const nextGain = k + 1 < gains.length ? gains[k + 1] : gains[k];
+                return gains[k] + (x - k) * (nextGain - gains[k]);
             };
         };
-        const noiseGain = gainsOf();
 
-        signal.getTracks().forEach(track => {
+        const tracks = signal.getTracks();
+        let maxNoteVolume = 0;
+
+        for (let t = 0; t < tracks.length; t++) {
+            const track = tracks[t];
             let start = 0;
-            track.forEach(note => {
-                const size = note.d / timeScale * seconds * rate;
-                const frequency = signal.getFrequency(note);
-                const gain = note.vol > 0 ? gainsOf(frequency) : () => 0;
-                const step = 2 * Math.PI * frequency * A / rate;
 
-                for (let i = Math.ceil(start); i < Math.min(length, start + size); i++) {
-                    // Without a short fade every note would click
-                    const fade = Math.min(1, (i - start) / (.006 * rate), (start + size - i) / (.006 * rate));
-                    sound[i] += note.vol * fade * signal.edgesAt((i - start) / size) * gain(i) * Math.sin(step * i)
-                        + signal.getNoiseFactor() * noiseGain(i) * (Math.random() - .5);
+            for (let n = 0; n < track.length; n++) {
+                const note = track[n];
+                if (note.vol > maxNoteVolume) maxNoteVolume = note.vol;
+
+                const size = note.d / timeScale * secondsPerBeat * sampleRate;
+                if (note.vol > 0 && size > 0) {
+                    const invSize = 1 / size;
+                    const frequency = signal.getFrequency(note);
+                    const gain = gainsOf(frequency);
+                    const phaseStep = 2 * Math.PI * frequency * BASE_A_HZ / sampleRate;
+                    const endEdge = start + size;
+                    const endSample = Math.min(length, endEdge);
+
+                    for (let i = Math.ceil(start); i < endSample; i++) {
+                        // Short fade at note boundaries prevents clicks
+                        const fade = Math.min(1, (i - start) * invFade, (endEdge - i) * invFade);
+                        sound[i] += note.vol * fade * signal.edgesAt((i - start) * invSize) * gain(i) * Math.sin(phaseStep * i);
+                    }
                 }
                 start += size;
-            });
-        });
+            }
+        }
 
-        // The two sounds have the same volume, or what is taken away would come back louder
-        const most = Math.max(...signal.getTracks().map(track => Math.max(...track.map(note => note.vol)))) * signal.getTracks().length;
-        const volume = .6 / Math.max(most + signal.getNoiseFactor(), .001);
-        for (let i = 0; i < length; i++) sound[i] = constrain(sound[i] * volume, -1, 1);
+        // Add white noise once in a single pass, matching math-utils.js [-1, 1] scale
+        const noiseFactor = signal.getNoiseFactor();
+        if (noiseFactor > 0) {
+            const noiseGain = gainsOf();
+            for (let i = 0; i < length; i++) {
+                sound[i] += noiseFactor * noiseGain(i) * (Math.random() * 2 - 1);
+            }
+        }
+
+        // Normalize both original and rebuilt audio with the same peak bound
+        const maxSignal = maxNoteVolume * tracks.length;
+        const volumeScale = 0.6 / Math.max(maxSignal + noiseFactor, 0.001);
+        for (let i = 0; i < length; i++) {
+            sound[i] = constrain(sound[i] * volumeScale, -1, 1);
+        }
+
         return sound;
     }
 
     /**
-     * Plays the part that is shown in the plots, or stops.
+     * Toggles playback for the given track ("signal" or "synthesis") over the visible time range.
+     * @param {String} name Track identifier.
+     * @param {*} analysis Gabor transform structure.
      */
-    this.toggle = (name, analysis) => {
-        const isSame = playing === name;
-        this.stop();
+    publicAPIs.toggle = (name, analysis) => {
+        const isSame = playingName === name;
+        publicAPIs.stop();
         if (!isSame) play(name, analysis, plotView.getPart("time"));
     }
 
+    /**
+     * Starts playback over the given normalized time interval.
+     * @param {String} name Track identifier.
+     * @param {*} analysis Gabor transform structure.
+     * @param {{ from: Number, to: Number }} interval Normalized interval in [0, 1].
+     */
     const play = (name, analysis, { from, to }) => {
-        played = analysis;
-        context = context || new (window.AudioContext || window.webkitAudioContext)();
-        context.resume();
+        if (!(to > from)) return;
 
-        const sound = this.render(analysis, name === "synthesis", context.sampleRate);
-        const buffer = context.createBuffer(1, sound.length, context.sampleRate);
+        playedAnalysis = analysis;
+        audioContext = audioContext || new (window.AudioContext || window.webkitAudioContext)();
+        audioContext.resume();
+
+        const sound = publicAPIs.render(analysis, name === "synthesis", audioContext.sampleRate);
+        if (sound.length === 0) return;
+
+        const buffer = audioContext.createBuffer(1, sound.length, audioContext.sampleRate);
         buffer.copyToChannel(sound, 0);
 
-        part = { from, to, seconds: buffer.duration };
-        source = context.createBufferSource();
-        source.buffer = buffer;
-        source.connect(context.destination);
-        source.onended = () => this.stop();
-        startTime = context.currentTime + .03;
-        source.start(startTime, part.from * part.seconds, (part.to - part.from) * part.seconds);
+        activePart = { from, to, seconds: buffer.duration };
+        sourceNode = audioContext.createBufferSource();
+        sourceNode.buffer = buffer;
+        sourceNode.connect(audioContext.destination);
+        sourceNode.onended = () => publicAPIs.stop();
+        startTime = audioContext.currentTime + 0.03;
+        sourceNode.start(startTime, activePart.from * activePart.seconds, (activePart.to - activePart.from) * activePart.seconds);
 
-        playing = name;
-        this.onchange(name);
-        requestAnimationFrame(follow);
-    }
-
-    this.stop = () => {
-        if (!playing) return;
-        source.onended = null;
-        source.stop();
-        playing = undefined;
-        this.onchange();
-        this.onmove();
+        playingName = name;
+        publicAPIs.onchange(name);
+        followId = requestAnimationFrame(follow);
     }
 
     /**
-     * Position in the signal, from 0 to 1.
+     * Stops playback, cancels the playhead animation loop, and disconnects the audio source.
      */
-    const getPosition = () => playing &&
-        Math.min(part.to, part.from + Math.max(0, context.currentTime - startTime) / part.seconds);
+    publicAPIs.stop = () => {
+        if (!playingName) return;
 
-    const follow = () => {
-        if (!playing) return;
-        this.onmove(getPosition());
-        requestAnimationFrame(follow);
+        if (followId !== null) {
+            cancelAnimationFrame(followId);
+            followId = null;
+        }
+
+        if (sourceNode) {
+            sourceNode.onended = null;
+            try {
+                sourceNode.stop();
+            } catch (err) {
+                // Source may have already finished
+            }
+            sourceNode.disconnect();
+            sourceNode = null;
+        }
+
+        playingName = undefined;
+        publicAPIs.onchange();
+        publicAPIs.onmove();
     }
-}
+
+    /**
+     * Computes the current normalized playback position in [0, 1].
+     * @returns {Number|undefined} Current position, or undefined when not playing.
+     */
+    const getPosition = () => {
+        return playingName &&
+            Math.min(activePart.to, activePart.from + Math.max(0, audioContext.currentTime - startTime) / activePart.seconds);
+    }
+
+    /**
+     * Animation frame loop that updates playhead listeners while playing.
+     */
+    const follow = () => {
+        if (!playingName) return;
+        publicAPIs.onmove(getPosition());
+        followId = requestAnimationFrame(follow);
+    }
+
+    // Returns public methods
+    return publicAPIs;
+};
