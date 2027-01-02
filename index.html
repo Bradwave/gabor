@@ -12,13 +12,37 @@
     <title>Gabor Transform</title>
 
     <link rel="icon" type="image/png" href="imgs/icon.png">
+    <!-- Only the signs of the music sheet: clefs, rests, sharp and flat -->
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Music&text=%F0%9D%84%9E%F0%9D%84%A2%F0%9D%84%BD%F0%9D%84%BE%F0%9D%84%BF%E2%99%AF%E2%99%AD&display=block">
     <link rel="stylesheet" href="css/crimson-days.css">
+    <script src="js/src/theme.js"></script>
 
-    <link rel="stylesheet"
-        href="https://fonts.sandbox.google.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20,600,1,0" />
 </head>
 
 <body>
+
+    <!-- ICONS: all drawn in the same square, with the same line -->
+
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+        <symbol id="icon-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3L19.5 9M19.5 4.5V9H15"/></symbol>
+        <symbol id="icon-chevron" viewBox="0 0 24 24"><path d="M9.5 7l5 5-5 5"/></symbol>
+        <symbol id="icon-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12ZM12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6Z"/></symbol>
+        <symbol id="icon-eye-off" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12ZM4.5 19.5l15-15"/></symbol>
+        <symbol id="icon-bars" viewBox="0 0 24 24"><path d="M4 10v4M8 6.5v11M12 3.5v17M16 6.5v11M20 10v4"/></symbol>
+        <symbol id="icon-move" viewBox="0 0 24 24"><path d="M7.5 8 3.5 12l4 4M16.5 8l4 4-4 4M3.5 12h17"/></symbol>
+        <symbol id="icon-add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+        <symbol id="icon-remove" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+        <symbol id="icon-center" viewBox="0 0 24 24"><path d="M12 4v16M2.5 12H8M5.5 9 8.5 12l-3 3M21.5 12H16M18.5 9l-3 3 3 3"/></symbol>
+        <symbol id="icon-start" viewBox="0 0 24 24"><path d="M4.5 5v14M20 12H9M13 8l-4 4 4 4"/></symbol>
+        <symbol id="icon-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6.2 7.5V19l-3.6-2v-4.5Z"/></symbol>
+        <symbol id="icon-select" viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M11 4h2M11 20h2M4 11v2M20 11v2"/></symbol>
+        <symbol id="icon-cut" viewBox="0 0 24 24"><path d="M6.5 4a2.7 2.7 0 1 0 0 5.4 2.7 2.7 0 0 0 0-5.4ZM6.5 14.6a2.7 2.7 0 1 0 0 5.4 2.7 2.7 0 0 0 0-5.4ZM8.8 8.2 20 18.5M8.8 15.8 20 5.5"/></symbol>
+        <symbol id="icon-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5Z"/></symbol>
+        <symbol id="icon-stop" viewBox="0 0 24 24"><path d="M6.5 6.5h11v11h-11Z"/></symbol>
+        <symbol id="icon-whole" viewBox="0 0 24 24"><path d="M10.5 4.5a6 6 0 1 0 0 12 6 6 0 0 0 0-12ZM15 15l5 5M8 10.5h5"/></symbol>
+        <symbol id="icon-delete" viewBox="0 0 24 24"><path d="M5 7h14M9.5 7V4.5h5V7M7 7l1 12.5h8L17 7"/></symbol>
+        <symbol id="icon-undo" viewBox="0 0 24 24"><path d="M8.5 5 4.5 9l4 4M4.5 9h9.5a5 5 0 0 1 0 10H8"/></symbol>
+    </svg>
 
     <!-- SPINNING LOADER -->
 
@@ -29,168 +53,127 @@
     <!-- PAGE CONTENT -->
 
     <div class="page-container" id="page-container" style="visibility: hidden; opacity: 0;">
-        <nav class="page-sidebar">
-
-        </nav>
         <main class="page-content" id="page-content">
 
-            <div style="display: grid; place-items: center; margin-top: 10px;">
-                <div>
-                    <span class="label">sound analysis</span>
-                    <span id="refresh-all" class="material-symbols-outlined refresh" style="margin-left: -2px">
-                        refresh
-                    </span>
-                    <span id="auto-refresh" class="material-symbols-outlined" style="opacity: 0.2;">
-                        autorenew
-                    </span>
-                </div>
-            </div>
+            <!-- On a phone this part stays on top, and the controls scroll below -->
+            <div class="views">
+            <header>
+                <span class="label">sound analysis</span>
+                <button type="button" id="refresh-all" class="tool refresh" title="Again, with new noise" aria-label="Again, with new noise"><svg class="icon" aria-hidden="true"><use href="#icon-refresh"/></svg></button>
+                <button type="button" id="whole-view" class="tool" title="Zoom out: everything again" aria-label="Zoom out: everything again" disabled><svg class="icon" aria-hidden="true"><use href="#icon-whole"/></svg></button>
+                <button class="tool" data-view="theme"></button>
+                <button class="tool" data-view="full"></button>
+            </header>
 
-            <div style="height: 20pt;"></div>
-
-            <div class="plot-container" id="plot-2">
-                <canvas name="plot" class="plot main" id="canvas-window" tabindex="2" style="height: 75px;"></canvas>
+            <div class="plot-container">
+                <div class="plot-label">signal<button type="button" class="tool" data-play="signal" title="Play" aria-label="Play"><svg class="icon" aria-hidden="true"><use href="#icon-play"/></svg></button></div>
+                <div class="playhead"></div>
+                <label class="with-slider tempo" title="Tempo: quarter notes in a minute. It only changes the sound"><span>tempo</span><input type="range" class="slider" data-for="tempo" min="30" max="300" step="5" tabindex="-1" aria-hidden="true"><input id="tempo" class="input-box" type="text" inputmode="decimal" maxlength="3" data-step="5" value="120"></label>
+                <canvas name="plot" class="plot main" id="canvas-window" tabindex="0" aria-label="Signal and window"></canvas>
                 <div name="plot-loader" id="loader-1" class="plot loader"></div>
             </div>
 
-            <div style="height: 15pt;"></div>
-
-            <div class="plot-container" id="plot-3">
-                <canvas name="plot" class="plot" id="canvas-gabor" tabindex="3" style="height: 200px;"></canvas>
-                <canvas name="plot" class="plot stacked" id="canvas-fourier" tabindex="4"
-                    style="height: 200px; opacity: 0; visibility: collapse;"></canvas>
+            <div class="plot-container">
+                <div class="plot-label">spectrogram</div>
+                <div class="playhead"></div>
+                <canvas name="plot" class="plot" id="canvas-gabor" tabindex="0" aria-label="Spectrogram: time across, frequency up"></canvas>
+                <canvas name="plot" class="plot stacked" id="canvas-fourier" tabindex="-1" style="opacity: 0; visibility: collapse;"></canvas>
                 <div class="selection-area" id="selection-area"></div>
                 <div name="plot-loader" id="loader-2" class="plot loader"></div>
+                <div class="zoom-bar" id="frequency-bar" role="slider" tabindex="0" aria-orientation="vertical" aria-label="Frequencies shown" title="Frequencies shown: drag the ends, or ctrl and wheel. Two clicks for all of them"><div class="range"></div></div>
             </div>
 
-            <div style="height: 15pt;"></div>
-
-            <div class="plot-container" id="plot-2">
-                <canvas name="plot" class="plot main" id="canvas-synthesis" tabindex="5" style="height: 75px;"></canvas>
+            <div class="plot-container">
+                <div class="plot-label">rebuilt<button type="button" class="tool" data-play="synthesis" title="Play" aria-label="Play"><svg class="icon" aria-hidden="true"><use href="#icon-play"/></svg></button></div>
+                <div class="playhead"></div>
+                <canvas name="plot" class="plot main" id="canvas-synthesis" tabindex="0" aria-label="Signal made again from the spectrogram"></canvas>
                 <div name="plot-loader" id="loader-3" class="plot loader"></div>
+                <div class="zoom-bar" id="time-bar" role="slider" tabindex="0" aria-label="Time shown" title="Time shown: drag the ends, or ctrl and wheel. Two clicks for all of it"><div class="range"></div></div>
             </div>
 
-            <div style="height: 20pt;"></div>
+            </div>
 
-            <div class="input-container" id="input-container-1" style="margin-bottom: 10px;">
-                <div>
-                    <textarea class="input-area" id="music-sheet" cols="55" rows="1"
-                        spellcheck="false">[a#/1 a1/2:2 a2/1.5:0.5]; [f1/2:1.5 _/1.5 g&1/0.5]</textarea>
+            <div class="input-container" id="input-container-1">
+                <div id="examples" role="group" aria-label="Ready tracks">
+                    <span>tracks</span>
+                    <button type="button" data-sheet="chord" aria-pressed="true">chords</button>
+                    <button type="button" data-sheet="ode to joy" aria-pressed="false">ode to joy</button>
+                    <button type="button" data-sheet="bach toccata" aria-pressed="false">bach toccata</button>
                 </div>
-                <div style="margin-top: 10px;">
+                <textarea class="input-area" id="music-sheet" rows="1" spellcheck="false" aria-label="Notes"
+                    title="note and octave (a-1 is lower, a2 higher) / length : volume, _ is a pause; each [ ] is a voice">[a#/1 a1/2:2 a2/1.5:0.5]; [f1/2:1.5 _/1.5 g&1/0.5]</textarea>
+                <div class="sheet" id="sheet">
+                    <div class="staves"></div>
+                    <div class="sheet-tools"></div>
+                </div>
+
+                <div class="row">
+                    <h2>signal<svg class="icon" aria-hidden="true"><use href="#icon-chevron"/></svg></h2>
                     <div>
-                        signal<span style="visibility: hidden;">_</span>
-                        <span class="material-symbols-outlined">chevron_right</span>
-                        <span id="signal-visibility" class="material-symbols-outlined button">
-                            visibility
-                        </span>
-                        <span id="amplitude-view" class="material-symbols-outlined button" style="opacity: 0.5;">
-                            graphic_eq
-                        </span>
-                        N:
-                        <input id="signal-num-points" class="input-box" type="text" maxlength="5" value="1200">
-                        t-scale:
-                        <input id="time-scale" class="input-box" type="text" maxlength="3" value="20">
-                        base-freq:
-                        <input id="base-freq" class="input-box" type="text" maxlength="5" value="1">
+                        <button type="button" id="signal-visibility" class="tool" title="Show the signal" aria-pressed="true"><svg class="icon eye" aria-hidden="true"><use href="#icon-eye"/></svg>show</button>
+                        <button type="button" id="amplitude-view" class="tool" title="Draw the signals as bars" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#icon-bars"/></svg>bars</button>
+                        <label class="with-slider" title="How long a note lasts"><span>length</span><input type="range" class="slider" data-for="time-scale" min="1" max="60" step="1" tabindex="-1" aria-hidden="true"><input id="time-scale" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="1" value="20"></label>
+                        <label class="with-slider" title="Base frequency: higher moves every note up"><span>pitch</span><input type="range" class="slider" data-for="base-freq" min="0.2" max="4" step="0.05" tabindex="-1" aria-hidden="true"><input id="base-freq" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="0.1" value="1"></label>
+                        <label title="Volume of the notes"><span>volume</span><input id="volume" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="0.1" value="1"></label>
+                        <label class="with-slider" title="Random noise added to the signal"><span>noise</span><input type="range" class="slider" data-for="noise" min="0" max="1" step="0.01" tabindex="-1" aria-hidden="true"><input id="noise" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="0.05" value="0.1"></label>
+                        <label title="How sharply a note starts and ends"><span>edges</span><input id="exp-power" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="1" value="6"></label>
+                        <label title="Sampled points: more is finer, and slower"><span>points</span><input id="signal-num-points" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="100" value="1200"></label>
                     </div>
+                </div>
+                <div class="row">
+                    <h2>window<svg class="icon" aria-hidden="true"><use href="#icon-chevron"/></svg></h2>
                     <div>
-                        <span style="visibility: hidden;">___________</span>
-                        vol:
-                        <input id="volume" class="input-box" type="text" maxlength="3" value="1">
-                        p:
-                        <input id="exp-power" class="input-box" type="text" maxlength="4" value="6">
-                        noise:
-                        <input id="noise" class="input-box" type="text" maxlength="4" value="0.1">
+                        <button type="button" id="window-1-visibility" class="tool" title="Show the window" aria-pressed="true"><svg class="icon eye" aria-hidden="true"><use href="#icon-eye"/></svg>show</button>
+                        <button type="button" id="window-1" class="tool first-window" title="It follows the pointer on the first plot" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#icon-move"/></svg>move</button>
+                        <label class="with-slider" title="Standard deviation of the window"><span>width</span><input type="range" class="slider first" data-for="sigma-1" min="0.05" max="5" step="0.01" data-log tabindex="-1" aria-hidden="true"><input id="sigma-1" class="input-box window" type="text" inputmode="decimal" maxlength="6" data-step="0.1" value="0.5"></label>
+                        <button type="button" id="second-window" class="tool" title="Add a second window"><svg class="icon" aria-hidden="true"><use href="#icon-add"/></svg>second</button>
+                        <span id="second-window-controls" hidden>
+                        <button type="button" id="window-2-visibility" class="tool" title="Show the second window" aria-pressed="true"><svg class="icon eye" aria-hidden="true"><use href="#icon-eye"/></svg>show</button>
+                        <button type="button" id="window-2" class="tool second-window" title="It follows the pointer on the first plot" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#icon-move"/></svg>move</button>
+                        <label class="with-slider" title="Standard deviation of the second window"><span>width</span><input type="range" class="slider second" data-for="sigma-2" min="0.05" max="5" step="0.01" data-log tabindex="-1" aria-hidden="true"><input id="sigma-2" class="input-box second window" type="text" inputmode="decimal" maxlength="6" data-step="0.1" value="2"></label>
+                        </span>
+                        <button type="button" id="reset-window" class="tool" title="Back to the middle"><svg class="icon" aria-hidden="true"><use href="#icon-center"/></svg>center</button>
                     </div>
-                    <div style="margin-top: 4px;">
-                        window<span style="visibility: hidden;">_</span>
-                        <span class="material-symbols-outlined">chevron_right</span>
-                        <span id="window-1-visibility" class="material-symbols-outlined button">
-                            visibility
-                        </span>
-                        <span name="window-button" class="material-symbols-outlined button first-window" id="window-1"
-                            style="transform: translate(-3px, -1px);">
-                            sync_alt
-                        </span>
-                        sigma-1:
-                        <input id="sigma-1" class="input-box window" type="text" maxlength="6" value="0.5">
-                        <span id="window-2-visibility" class="material-symbols-outlined button" style="opacity: 0.2;">
-                            visibility_off
-                        </span>
-                        <span name="window-button" class="material-symbols-outlined button second-window" id="window-2"
-                            style="opacity: 0.5;">
-                            sync_alt
-                        </span>
-                        sigma-2:
-                        <input id="sigma-2" class="input-box second window" type="text" maxlength="6" value="no">
-                        <span id="reset-window" class="material-symbols-outlined button">
-                            refresh
-                        </span>
+                </div>
+                <div class="row">
+                    <h2>gabor<svg class="icon" aria-hidden="true"><use href="#icon-chevron"/></svg></h2>
+                    <div>
+                        <label class="with-slider" title="Points between two columns: less is finer, and slower"><span>time step</span><input type="range" class="slider" data-for="t-rate" min="1" max="60" step="1" tabindex="-1" aria-hidden="true"><input id="t-rate" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="1" value="5"></label>
+                        <label class="with-slider" title="Points between two rows: less is finer, and slower"><span>freq. step</span><input type="range" class="slider" data-for="f-rate" min="1" max="60" step="1" tabindex="-1" aria-hidden="true"><input id="f-rate" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="1" value="15"></label>
+                        <label class="with-slider" title="Room left around the notes"><span>room</span><input type="range" class="slider" data-for="zoom" min="0" max="1" step="0.01" tabindex="-1" aria-hidden="true"><input id="zoom" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="0.05" value="0.05"></label>
                     </div>
-                    <div style="margin-top: 4px;">
-                        gabor<span style="visibility: hidden;">__</span>
-                        <span class="material-symbols-outlined">chevron_right</span>
-                        t-rate:
-                        <input id="t-rate" class="input-box" type="text" maxlength="3" value="5">
-                        f-rate:
-                        <input id="f-rate" class="input-box" type="text" maxlength="3" value="15">
-                        zoom:
-                        <input id="zoom" class="input-box" type="text" maxlength="4" value=".05">
+                </div>
+                <div class="row">
+                    <h2>fourier<svg class="icon" aria-hidden="true"><use href="#icon-chevron"/></svg></h2>
+                    <div>
+                        <button type="button" id="fourier-visibility" class="tool" title="The Fourier transform, over the spectrogram" aria-pressed="false"><svg class="icon eye" aria-hidden="true"><use href="#icon-eye-off"/></svg>show</button>
+                        <button type="button" id="fourier-movable" class="tool" title="Press on the spectrogram to place it" aria-pressed="false" disabled><svg class="icon" aria-hidden="true"><use href="#icon-move"/></svg>move</button>
+                        <label class="with-slider" title="Higher shows the strong frequencies only"><span>contrast</span><input type="range" class="slider" data-for="fourier-power" min="1" max="20" step="0.5" tabindex="-1" aria-hidden="true"><input id="fourier-power" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="1" value="4"></label>
+                        <label class="with-slider" title="How far it reaches, from 0 to 1"><span>size</span><input type="range" class="slider" data-for="fourier-scale" min="0" max="1" step="0.01" tabindex="-1" aria-hidden="true"><input id="fourier-scale" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="0.05" value="0.1"></label>
+                        <button type="button" id="reset-fourier" class="tool" title="Back to the left"><svg class="icon" aria-hidden="true"><use href="#icon-start"/></svg>reset</button>
                     </div>
-                    <div style="margin-bottom: 4px;">
-                        fourier
-                        <span class="material-symbols-outlined">
-                            chevron_right
-                        </span>
-                        <span id="fourier-visibility" class="material-symbols-outlined button" style="opacity: 0.5;">
-                            visibility_off
-                        </span>
-                        <span id="fourier-movable" class="material-symbols-outlined button fourier"
-                            style="transform: translate(-3px, -1px);">
-                            sync_alt
-                        </span>
-                        pow:
-                        <input id="fourier-power" class="input-box" type="text" maxlength="4" value="4">
-                        scale:
-                        <input id="fourier-scale" class="input-box" type="text" maxlength=".1" value="0.1">
-                        <span id="reset-fourier" class="material-symbols-outlined button">
-                            refresh
-                        </span>
-                    </div>
-                    <div style="margin-bottom: 4px;">
-                        synth<span style="visibility: hidden;">__</span>
-                        <span class="material-symbols-outlined">
-                            chevron_right
-                        </span>
-                        denoise:
-                        <input id="denoise" class="input-box" type="text" maxlength="4" value="0.1">
-                        <span id="processed" class="material-symbols-outlined button" style="opacity: 0.5;">
-                            <!-- bar_chart -->
-                            <!-- full_stacked_bar_chart -->
-                            filter_alt
-                        </span>
-                        <span id="edit" class="material-symbols-outlined button" style="opacity: 0.5;">
-                            edit
-                        </span>
-                        <span id="cut" class="material-symbols-outlined button">
-                            cut
-                        </span>
+                </div>
+                <div class="row">
+                    <h2>synth<svg class="icon" aria-hidden="true"><use href="#icon-chevron"/></svg></h2>
+                    <div>
+                        <label class="with-slider" title="What is weaker than this is taken away, from 0 to 1"><span>denoise</span><input type="range" class="slider" data-for="denoise" min="0" max="1" step="0.01" tabindex="-1" aria-hidden="true"><input id="denoise" class="input-box" type="text" inputmode="decimal" maxlength="6" data-step="0.05" value="0.1"></label>
+                        <button type="button" id="processed" class="tool" title="Show and use the filtered spectrogram" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#icon-filter"/></svg>filter</button>
+                        <button type="button" id="edit" class="tool" title="Select a part of the spectrogram" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#icon-select"/></svg>select</button>
+                        <button type="button" id="cut" class="tool" title="Take the selected part away" disabled><svg class="icon" aria-hidden="true"><use href="#icon-cut"/></svg>cut</button>
                     </div>
                 </div>
             </div>
 
         </main>
-        <nav class="page-sidebar">
-
-        </nav>
 
         <script src="js/src/page-controller.js"></script>
         <script src="js/src/utils/utils.js"></script>
         <script src="js/src/utils/music-utils.js"></script>
         <script src="js/src/utils/math-utils.js"></script>
+        <script src="js/src/view.js"></script>
+        <script src="js/src/player.js"></script>
+        <script src="js/src/sheet.js"></script>
         <script src="js/src/plots/plot-structure.js"></script>
-        <script src="js/src/plots/signal-plot.js"></script>
         <script src="js/src/plots/window-plot.js"></script>
         <script src="js/src/plots/gabor-plot.js"></script>
         <script src="js/src/plots/fourier-plot.js"></script>

@@ -1,3 +1,17 @@
+/**
+ * Color of the present theme, from the CSS.
+ * @param {String} name Name of the CSS variable, without "--".
+ * @returns The color.
+ */
+const themeColors = new Map();
+const themeColor = (name) => {
+    if (!themeColors.has(name)) {
+        themeColors.set(name, getComputedStyle(document.documentElement).getPropertyValue("--" + name).trim());
+    }
+    return themeColors.get(name);
+};
+window.addEventListener("themechange", () => themeColors.clear());
+
  /**
   * General plot structure.
   * @param {Number} id 
@@ -41,9 +55,9 @@
         canvas.setAttribute('height', Math.round(styleHeight * dpi));
         canvas.setAttribute('width', Math.round(styleWidth * dpi));
 
-        // Saves the width and height of the resized canvas, multiplied by dpi?
-        width = Math.round(canvas.offsetWidth * dpi);
-        height = Math.round(canvas.offsetHeight * dpi);
+        // All of its pixels: computed again from the page they could be one less, and a black line would be left at the end
+        width = canvas.width;
+        height = canvas.height;
     }
 
     /**

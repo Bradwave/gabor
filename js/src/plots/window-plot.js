@@ -184,30 +184,26 @@ let windowPlot = function (idNumber) {
 
     // Moves the position of the window
 
-    plot.getCanvas().onclick = (e) => {
-        moveWindow(e);
-    }
-
     /**
      * True if the windows are being move, false otherwise.
      */
     let movingWindow = false;
 
-    plot.getCanvas().onmousedown = (e) => {
+    // With the mouse, a finger or a pen
+    plot.getCanvas().onpointerdown = (e) => {
+        if (plotView.isPinching()) return;
         movingWindow = true;
+        plot.getCanvas().setPointerCapture(e.pointerId);
+        moveWindow(e);
     }
 
-    plot.getCanvas().onmousemove = (e) => {
-        if (movingWindow) {
+    plot.getCanvas().onpointermove = (e) => {
+        if (movingWindow && !plotView.isPinching()) {
             moveWindow(e);
         }
     }
 
-    plot.getCanvas().onmouseup = () => {
-        movingWindow = false;
-    }
-
-    plot.getCanvas().onmouseout = () => {
+    plot.getCanvas().onpointerup = plot.getCanvas().onpointercancel = () => {
         movingWindow = false;
     }
 
@@ -220,7 +216,7 @@ let windowPlot = function (idNumber) {
         // x position within the element
         const x = e.clientX - rect.left;
         // Position in the signal
-        const currentPosition = (x * dpi) / width;
+        const currentPosition = constrain(plotView.fromPlot("time", constrain((x * dpi) / width, 0, 1)), 0, 1);
 
         if (plotsManager.isWindowMovable(0)) windowPositions[0] = currentPosition;
         if (plotsManager.isWindowMovable(1) && useTwoWindows) windowPositions[1] = currentPosition;
@@ -238,118 +234,123 @@ let windowPlot = function (idNumber) {
 
         publicAPIs.clearPlot();
 
+        // Only the part that is shown
+        const { from, to } = plotView.getPart("time");
+        const first = Math.max(1, Math.floor(from * numPoints)), last = Math.min(numPoints, Math.ceil(to * numPoints) + 1);
+        const xOf = (time) => plotView.toPlot("time", time) * width;
+
+        const start = first - 1;
+
         // Draws the signal
         if (showSignal) {
             ctx.lineWidth = .75;
-            ctx.strokeStyle = (showWindow1 || showWindow2) ?
-                "rgb(0, 0, 0, .25)" : "rgb(0, 0, 0, .75)"
+            ctx.strokeStyle = themeColor("primary");
+            ctx.globalAlpha = (showWindow1 || showWindow2) ? .3 : .75;
 
             if (showAmplitudes) {
-                for (let i = 1; i < numPoints; i++) {
-                    ctx.beginPath();
-                    ctx.moveTo(i / numPoints * width, height * 0.5);
-                    ctx.lineTo(
-                        i / numPoints * width,
-                        height - height * (0.5 + yScale * sampledSignal[i]));
-                    ctx.stroke();
-                    ctx.closePath();
+                ctx.beginPath();
+                for (let i = first; i < last; i++) {
+                    const x = xOf(i / numPoints);
+                    ctx.moveTo(x, height * 0.5);
+                    ctx.lineTo(x, height - height * (0.5 + yScale * sampledSignal[i]));
                 }
+                ctx.stroke();
             } else {
                 ctx.beginPath();
-                ctx.moveTo(0, height * 0.5);
-                for (let i = 1; i < numPoints; i++) {
+                ctx.moveTo(xOf(start / numPoints), height - height * (0.5 + yScale * sampledSignal[start]));
+                for (let i = first; i < last; i++) {
                     ctx.lineTo(
-                        i / numPoints * width,
+                        xOf(i / numPoints),
                         height - height * (0.5 + yScale * sampledSignal[i]));
                 }
                 ctx.stroke();
-                ctx.closePath();
             }
         }
 
+        ctx.globalAlpha = 1;
+
+        const offset1 = numPoints - Math.round(windowPositions[0] * numPoints);
+        const offset2 = numPoints - Math.round(windowPositions[1] * numPoints);
+
         // Draws the second window if present
         if (useTwoWindows && showWindow2) {
-            ctx.strokeStyle = "#06688c"
+            ctx.strokeStyle = themeColor("window-2-signal");
             ctx.lineWidth = 1;
 
             ctx.beginPath();
-            ctx.moveTo(0, height * 0.5);
-            for (let i = 1; i < numPoints; i++) {
-                const w = sampledWindow2[numPoints + i - Math.round(windowPositions[1] * numPoints)];
+            ctx.moveTo(xOf(start / numPoints), height * (0.5 - yScale * sampledWindow2[offset2 + start] * sampledSignal[start]));
+            for (let i = first; i < last; i++) {
+                const w = sampledWindow2[offset2 + i];
                 ctx.lineTo(
-                    i / numPoints * width,
+                    xOf(i / numPoints),
                     height * (0.5 - yScale * w * sampledSignal[i])
                 );
             }
             ctx.stroke();
-            ctx.closePath();
         }
 
         if (showWindow1) {
-            ctx.strokeStyle = "#8c1500"
+            ctx.strokeStyle = themeColor("window-signal");
             ctx.lineWidth = 1;
 
             ctx.beginPath();
-            ctx.moveTo(0, height * 0.5);
-            for (let i = 1; i < numPoints; i++) {
-                const w = sampledWindow[numPoints + i - Math.round(windowPositions[0] * numPoints)];
+            ctx.moveTo(xOf(start / numPoints), height * (0.5 - yScale * sampledWindow[offset1 + start] * sampledSignal[start]));
+            for (let i = first; i < last; i++) {
+                const w = sampledWindow[offset1 + i];
                 ctx.lineTo(
-                    i / numPoints * width,
+                    xOf(i / numPoints),
                     height * (0.5 - yScale * w * sampledSignal[i])
                 );
             }
             ctx.stroke();
-            ctx.closePath();
         }
 
         // Draws the second window if present
         if (useTwoWindows && showWindow2) {
-            ctx.strokeStyle = "#0c95c7";
+            ctx.strokeStyle = themeColor("window-2");
             ctx.lineWidth = 1.15;
 
             ctx.beginPath();
             ctx.setLineDash([5, 5]);
-            ctx.moveTo(windowPositions[1] * width, 0);
-            ctx.lineTo(windowPositions[1] * width, height);
+            ctx.moveTo(xOf(windowPositions[1]), 0);
+            ctx.lineTo(xOf(windowPositions[1]), height);
             ctx.stroke();
 
             ctx.beginPath();
             ctx.setLineDash([]);
-            ctx.moveTo(0, height * 0.5);
-            for (let i = 1; i < numPoints; i++) {
-                const w = sampledWindow2[numPoints + i - Math.round(windowPositions[1] * numPoints)];
+            ctx.moveTo(xOf(start / numPoints), height * (0.5 - 0.4 * sampledWindow2[offset2 + start]));
+            for (let i = first; i < last; i++) {
+                const w = sampledWindow2[offset2 + i];
                 ctx.lineTo(
-                    i / numPoints * width,
+                    xOf(i / numPoints),
                     height * (0.5 - 0.4 * w)
                 );
             }
             ctx.stroke();
-            ctx.closePath();
         }
 
         // Draws the window
         if (showWindow1) {
-            ctx.strokeStyle = "#B01A00";
+            ctx.strokeStyle = themeColor("window");
             ctx.lineWidth = 1.25;
 
             ctx.beginPath();
             ctx.setLineDash([5, 5]);
-            ctx.moveTo(windowPositions[0] * width, 0);
-            ctx.lineTo(windowPositions[0] * width, height);
+            ctx.moveTo(xOf(windowPositions[0]), 0);
+            ctx.lineTo(xOf(windowPositions[0]), height);
             ctx.stroke();
 
             ctx.beginPath();
             ctx.setLineDash([]);
-            ctx.moveTo(0, height * 0.5);
-            for (let i = 1; i < numPoints; i++) {
-                const w = sampledWindow[numPoints + i - Math.round(windowPositions[0] * numPoints)];
+            ctx.moveTo(xOf(start / numPoints), height * (0.5 - 0.4 * sampledWindow[offset1 + start]));
+            for (let i = first; i < last; i++) {
+                const w = sampledWindow[offset1 + i];
                 ctx.lineTo(
-                    i / numPoints * width,
+                    xOf(i / numPoints),
                     height * (0.5 - 0.4 * w)
                 );
             }
             ctx.stroke();
-            ctx.closePath();
         }
     }
 
@@ -357,7 +358,7 @@ let windowPlot = function (idNumber) {
      * Clears the plot.
      */
     publicAPIs.clearPlot = () => {
-        ctx.fillStyle = "#ffffff";
+        ctx.fillStyle = themeColor("background");
 
         ctx.beginPath();
         ctx.rect(0, 0, width, height);
